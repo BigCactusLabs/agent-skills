@@ -2,6 +2,9 @@
 
 One line per change, newest first, prefixed by skill. Details live in each skill's own files.
 
+## 2026-12-02
+- working-with-excel-workbooks: December refresh. New `scripts/verify_workbook.py` diffs an edited workbook against its original (cells, styles, names, tables, validation, conditional formatting, merges, widths, package parts) and flags anything outside the declared patch, missing caches and new error values; SKILL.md step 5 uses it and adds a perturbation check, after 2026 benchmarks (SpreadsheetBench 2, BlueFin, MBABench) found wrong targets and hard-coded results rather than formula errors. `references/calculation.md` rewrites formualizer for 0.16 (`recalc --check`, one source-preserving write path, limits, open issues) and adds Work IQ Office Document Tools (preview). SKILL.md also covers pandas 3.1's engine deprecation, Polars 2's `column_0` names, XlsxWriter 3.3 PivotTables and literal-text fix, and `_xlfn.`/spill rules for formulas written by file libraries. `references/research-2026-12.md` replaces the September review; TESTS.md adds scenarios 19–25.
+
 ## 2026-11-24
 - working-with-github: publish the installed November 20 audit. gh v2.105.0 adds `gh event listen` / `subscription` (preview); gh-actions-lock v0.5.x verification and gh-aw v1.2.3–v1.3.1 breaking defaults are recorded; the November 12 audit is kept in compressed form below it. The SKILL.md index lines and the references are updated to match.
 
