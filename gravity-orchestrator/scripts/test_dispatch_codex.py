@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regression tests for dispatch_astra.py: read-only enforcement, model/effort pinning,
+"""Regression tests for dispatch_codex.py: read-only enforcement, model/effort pinning,
 --ignore-rules, resume/fork, race safety, and JSONL + .last.md drain parsing; zero live calls.
 """
 
@@ -12,7 +12,7 @@ import tempfile
 import unittest
 
 
-SCRIPT = Path(__file__).with_name("dispatch_astra.py")
+SCRIPT = Path(__file__).with_name("dispatch_codex.py")
 THREAD_ID = "12345678-1234-1234-1234-123456789abc"
 
 FAKE_CODEX = '''#!/usr/bin/env python3
@@ -55,7 +55,7 @@ else:
 
 class DispatchAstraTests(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(prefix="neon-orch-astra-")
+        self.temp = tempfile.TemporaryDirectory(prefix="gravity-orch-codex-")
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name).resolve()
         self.workspace = self.root / "repo with spaces"
@@ -68,7 +68,7 @@ class DispatchAstraTests(unittest.TestCase):
         self.env = {
             **os.environ,
             "PATH": f"{binary}{os.pathsep}{os.environ['PATH']}",
-            "NEON_ORCH_NO_FALLBACK_CODEX": "1",
+            "GRAVITY_ORCH_NO_FALLBACK_CODEX": "1",
             "GITHUB_TOKEN": "ghp_test",
             "FAKE_API_KEY": "sk_test",
             "SSH_AUTH_SOCK": "/tmp/fake.sock",

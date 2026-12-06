@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Atomic, compaction-safe manifest manager for neon-orchestrator.
+"""Atomic, compaction-safe manifest manager for gravity-orchestrator.
 
 Maintains `<scratchpad>/manifest.json` as the single source of truth (preserving all prior tasks
 and monotonically guarding `repair_count` / `rejected_reviews_since_clean`) and deterministically
@@ -143,7 +143,7 @@ def collect_resume_pointers(scratchpad, doc):
 def render_markdown(scratchpad, doc):
     triage = compute_triage(doc)
     lines = [
-        "# Neon Orchestrator Manifest",
+        "# Gravity Orchestrator Manifest",
         "",
         f"**Status:** `{triage['triage_line']}`  ",
         f"**Updated:** {doc.get('updated_at', 'unknown')} · "

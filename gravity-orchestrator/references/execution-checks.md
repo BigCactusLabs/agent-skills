@@ -4,10 +4,10 @@ Read before preparing linked worktrees, assigning test ownership, running long v
 
 ## Test ownership and reuse
 
-- **Neon defines acceptance cases** derived from the authoritative contract.
+- **The Lead defines acceptance cases** derived from the authoritative contract.
 - **Implementers author and run routine regressions** inside their owned paths, reusing the repo's established fixtures and test harnesses. Do not rebuild duplicate harnesses per increment; assign one owner for shared harness changes.
 - **One owner for expensive checks:** full builds, end-to-end suites, or simulator runs get a single integration owner. Avoid launching competing memory- or CPU-heavy test suites across parallel workers.
-- **Independent inspection:** Neon reads the actual diff and test assertions at integration (and runs targeted probes for named uncovered risks). Passing worker tests alone do not prove the assertions match the contract.
+- **Independent inspection:** the Lead reads the actual diff and test assertions at integration (and runs targeted probes for named uncovered risks). Passing worker tests alone do not prove the assertions match the contract.
 - **Combined checks for parallel changes:** separate passing suites and a clean merge do not prove combined correctness when parallel legs touch the same interface or invariant. Name and run the combined acceptance case at integration.
 
 ## Prepare the worktree once
@@ -42,7 +42,7 @@ tail -n 40 "$log"
 exit "$rc"
 ```
 
-- **Snapshot provenance:** record the exact `tested_sha` **and** any dirty/untracked files alongside the check result. A later docs-only commit may carry forward a check only after Neon reads the intervening diff and confirms it cannot affect the checked behavior (record `tested_sha`, `accepted_sha`, and the carry-forward reason separately; never relabel an earlier check onto a later SHA or rerun solely for a fresh label).
+- **Snapshot provenance:** record the exact `tested_sha` **and** any dirty/untracked files alongside the check result. A later docs-only commit may carry forward a check only after the Lead reads the intervening diff and confirms it cannot affect the checked behavior (record `tested_sha`, `accepted_sha`, and the carry-forward reason separately; never relabel an earlier check onto a later SHA or rerun solely for a fresh label).
 - **Never rerun for output:** read the saved `.log` file instead of re-executing a completed check. Never start a duplicate check while an earlier run may still be active.
 
 ## Focused evidence and bookkeeping
@@ -64,7 +64,7 @@ Follow these four rules every time:
 2. **Run `--check-worktree` BEFORE running host builds or ANY `git` command inside a worker's worktree** (`git status`, `git diff`, and `git worktree remove` all count, because `git worktree remove` runs `git status` inside the tree):
 
 ```bash
-python3 ~/.gemini/config/skills/neon-orchestrator/scripts/dispatch_claude.py --check-worktree /abs/path/to/worktree-root
+python3 ~/.gemini/config/skills/gravity-orchestrator/scripts/dispatch_claude.py --check-worktree /abs/path/to/worktree-root
 ```
 
    - **Exit `0`:** no tampered pointers, gitdir configs, or nested repositories found (note: if untracked `.claude/.cc-writes` exists, `--check-worktree` prints a non-failing note to stderr — exclude or delete `.claude/.cc-writes` before staging).

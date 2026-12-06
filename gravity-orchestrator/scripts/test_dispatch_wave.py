@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regression tests for scripts/dispatch_wave.py: deterministic mixed Claude+Astra waves,
+"""Regression tests for scripts/dispatch_wave.py: deterministic mixed Claude+Codex waves,
 concurrency cap enforcement, fail-closed pre-validation, cooldown checks, and partial failure reporting.
 """
 
@@ -15,7 +15,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
-from test_dispatch_astra import FAKE_CODEX
+from test_dispatch_codex import FAKE_CODEX
 from test_dispatch_claude import FAKE_CLAUDE
 
 WAVE_SCRIPT = SCRIPT_DIR / "dispatch_wave.py"
@@ -23,7 +23,7 @@ WAVE_SCRIPT = SCRIPT_DIR / "dispatch_wave.py"
 
 class DispatchWaveTests(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(prefix="neon-orch-wave-")
+        self.temp = tempfile.TemporaryDirectory(prefix="gravity-orch-wave-")
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name).resolve()
         self.workspace = self.root / "repo"
@@ -38,8 +38,8 @@ class DispatchWaveTests(unittest.TestCase):
             **os.environ,
             "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}",
             "TMPDIR": str(self.root),
-            "NEON_ORCH_NO_FALLBACK_CLAUDE": "1",
-            "NEON_ORCH_NO_FALLBACK_CODEX": "1",
+            "GRAVITY_ORCH_NO_FALLBACK_CLAUDE": "1",
+            "GRAVITY_ORCH_NO_FALLBACK_CODEX": "1",
         }
         self.brief = self.root / "brief.txt"
         self.brief.write_text("Review cleanly.\nDONE\n", encoding="utf-8")
@@ -96,7 +96,7 @@ class DispatchWaveTests(unittest.TestCase):
         self.assertEqual(report["total"], 2)
         self.assertEqual(report["completed"], 2)
         self.assertEqual(report["failed"], 0)
-        self.assertEqual([leg["runner"] for leg in report["legs"]], ["claude", "astra"])
+        self.assertEqual([leg["runner"] for leg in report["legs"]], ["claude", "codex"])
         self.assertTrue((self.root / "artifacts" / "OPUS-REV.g1.last.md").is_file())
         self.assertTrue((self.root / "artifacts" / "ASTRA-REV.g1.last.md").is_file())
 

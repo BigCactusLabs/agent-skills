@@ -14,9 +14,9 @@ A permitted cross-model worker may also take a closed-ended leg, such as version
 
 At `high`, or `med` for a decision the user will act on, launch a background sweep of the full question **at probe time**, when permitted, on an installed, authenticated engine from a **different model family** (Claude primary → Codex/GPT; Codex/GPT primary → Claude). A same-family rerun is not triangulation. Skip silently for pure lookups, `low`, or no independent engine; never install or authenticate one to force a sweep.
 
-Claude primary (or Gemini primary in AGY with `neon-orchestrator`) → Codex (pin moved 2026-11-20 after a same-prompt run against `gpt-6.1-sol`, recorded in [evidence.md](evidence.md)):
+Claude primary (or an Antigravity lead with `gravity-orchestrator`) → Codex (pin moved 2026-11-20 after a same-prompt run against `gpt-6.1-sol`, recorded in [evidence.md](evidence.md)):
 
-When `neon-orchestrator` is available, dispatch via `~/.gemini/config/skills/neon-orchestrator/scripts/dispatch_astra.py` with `"purpose": "frontier-sweep"`, `"web_search": "live"`, `"model": "gpt-6.2-sol"` (or `"gpt-6.2-astra"` for hard judgment), `"effort": "high"`, and `"permission_mode": "read-only"` — this adds env scrubbing, `--ignore-rules`, `--ignore-user-config`, exclusive generation markers, and `--parse` (`web_search_count`). Otherwise, pass `--ignore-rules --ignore-user-config` explicitly on standalone `codex exec`:
+When `gravity-orchestrator` is available, dispatch via `~/.gemini/config/skills/gravity-orchestrator/scripts/dispatch_codex.py` with `"purpose": "frontier-sweep"`, `"web_search": "live"`, `"model": "gpt-6.2-sol"` (or `"gpt-6.2-astra"` for hard judgment), `"effort": "high"`, and `"permission_mode": "read-only"` — this adds env scrubbing, `--ignore-rules`, `--ignore-user-config`, exclusive generation markers, and `--parse` (`web_search_count`). Otherwise, pass `--ignore-rules --ignore-user-config` explicitly on standalone `codex exec`:
 
 ```sh
 codex exec --ignore-rules --ignore-user-config -s read-only -c 'web_search="live"' \

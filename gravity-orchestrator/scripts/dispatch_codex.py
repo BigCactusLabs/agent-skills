@@ -1,16 +1,18 @@
 #!/usr/bin/env python3
-"""Pin a strictly read-only GPT-6.2 Astra reviewer (`codex exec`) from one generation record
-and parse Codex JSONL event logs into compact drain summaries.
+"""Pin a strictly read-only Codex reviewer / frontier-sweep leg (`codex exec`) from one generation
+record and parse Codex JSONL event logs into compact drain summaries.
 
 Modes:
-  dispatch_astra.py <run.json>
-      Validate a read-only Astra reviewer generation record, write an exclusive dispatch marker,
+  dispatch_codex.py <run.json>
+      Validate a read-only Codex generation record, write an exclusive dispatch marker,
       print a single JSON launch receipt, and os.execv into `codex exec` with `--ignore-rules`,
-      `sandbox_mode="read-only"`, stdin from the brief file, and stdout/stderr to fresh artifacts.
+      `--ignore-user-config` (default), `sandbox_mode="read-only"`, stdin from the brief file,
+      and stdout/stderr to fresh artifacts.
 
-  dispatch_astra.py --parse <events.jsonl> [<events.jsonl> ...]
+  dispatch_codex.py --parse <events.jsonl> [<events.jsonl> ...]
       Summarize one or more Codex JSONL event logs (thread_id, turn.completed/turn.failed,
-      non-empty .last.md verification, usage, errors, status line) without flooding lead context.
+      non-empty .last.md verification, web_search_count, usage, errors, status line) without
+      flooding lead context.
 """
 
 import argparse
@@ -77,7 +79,7 @@ def find_codex_binary():
     found = shutil.which("codex")
     if found:
         return found
-    if not os.environ.get("NEON_ORCH_NO_FALLBACK_CODEX"):
+    if not os.environ.get("GRAVITY_ORCH_NO_FALLBACK_CODEX"):
         fallback = Path("/opt/homebrew/bin/codex")
         if fallback.is_file() and os.access(fallback, os.X_OK):
             return str(fallback)
@@ -85,7 +87,7 @@ def find_codex_binary():
 
 
 def prepare(record, record_path=None):
-    """Validate an Astra reviewer / sweep generation record and build exact codex exec argv."""
+    """Validate a read-only Codex reviewer / sweep generation record and build exact codex exec argv."""
     if not isinstance(record, dict):
         raise ValueError("generation record must be a JSON object")
     missing = REQUIRED - record.keys()
@@ -113,7 +115,7 @@ def prepare(record, record_path=None):
     elif not isinstance(model, str) or not PINNED_ASTRA_RE.fullmatch(model):
         raise ValueError(
             "model must be a pinned full Astra model ID (e.g. gpt-6.2-astra); "
-            "aliases and non-Astra models are refused by the Astra reviewer helper"
+            "aliases and non-Astra models are refused by the Codex reviewer helper"
         )
 
     for name in ("generation", "brief_revision"):
@@ -135,7 +137,7 @@ def prepare(record, record_path=None):
 
     if record["permission_mode"] != "read-only":
         raise ValueError(
-            "Astra reviewer helper enforces permission_mode: 'read-only'; "
+            "Codex reviewer helper enforces permission_mode: 'read-only'; "
             "write and bypass modes are refused"
         )
 
@@ -358,7 +360,7 @@ def cmd_dispatch(record_path):
                 "scrubbed_env_count": scrubbed_env_count,
                 "runtime_model": None,
                 "runtime_effort": None,
-                "note": "Prepared read-only Astra reviewer dispatch only; runtime settings unknown until observed.",
+                "note": "Prepared read-only Codex dispatch only; runtime settings unknown until observed.",
             },
             output,
             indent=2,
@@ -419,5 +421,5 @@ if __name__ == "__main__":
     try:
         main()
     except (OSError, ValueError, json.JSONDecodeError) as error:
-        print(f"dispatch_astra: {error}", file=sys.stderr)
+        print(f"dispatch_codex: {error}", file=sys.stderr)
         sys.exit(2)

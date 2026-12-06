@@ -13,12 +13,12 @@ Run preflight once per session if Claude CLI availability or auth has not been v
   - **Never chain** prep commands and `dispatch_claude.py` into one command (`&&`, `;`, `\n`). Keep the launch command a single, literal, prefix-matchable invocation so the user can approve it cleanly:
 
 ```bash
-python3 ~/.gemini/config/skills/neon-orchestrator/scripts/dispatch_claude.py /abs/scratch/TASK.g1.run.json
+python3 ~/.gemini/config/skills/gravity-orchestrator/scripts/dispatch_claude.py /abs/scratch/TASK.g1.run.json
 ```
 
 Checked locally on **Claude Code 2.1.337** (updated from `2.1.336`, `--help` plus live bounded smoke probes through `dispatch_claude.py`): `-p`, `--model`, `--effort`, `--safe-mode`, `--restricted`, `--strict-mcp-config`, `--disable-slash-commands`, `--tools`, `--allowedTools`, `--permission-mode` (`dontAsk`, `auto`, `acceptEdits`), `--permission-prompts none`, `--settings`, `--add-dir`, `-n`/`--name`, `--forward-subagent-text`, `--output-format stream-json`, `--verbose`, `--json-schema`, `--max-budget-usd`, `--resume`, and `--fork-session` all exist. Live probes verified:
 - Read-only `claude-opus-5-5` `medium` and `claude-fable-5-2` `medium` (and `high` creative review): exit `0`, `observed_tools: ["Glob", "Grep", "Read"]`, `mcp_servers: []`, `observed_permission_mode: "dontAsk"`, `permission_denials_count: 0`, `audit_ok: true`, `status_line: "DONE"`. (Applied effort is not exposed in `system/init`; model self-reports of effort are unreliable and ignored.)
-- Linked-worktree `workspace-write` `claude-opus-5-5` `medium` (`write_mode: "auto"`, `allow_bash: true`, `allow_git_commit: false`, `allow_local_binding: true` on `2.1.337`): exit `0`, `observed_permission_mode: "auto"`, `observed_sandbox_enabled: true`, `observed_tools: ["Bash", "Edit", "Glob", "Grep", "Read", "Write"]`, `mcp_servers: []`, `Write` to `$NEON_SCRATCH_DIR` (auto `--add-dir`) + `127.0.0.1` loopback bind succeeded with `permission_denials_count: 0`, `audit_ok: true`, `--cleanup-temps` removed temp/cache dirs, `--check-worktree` exit `0`, main checkout untouched.
+- Linked-worktree `workspace-write` `claude-opus-5-5` `medium` (`write_mode: "auto"`, `allow_bash: true`, `allow_git_commit: false`, `allow_local_binding: true` on `2.1.337`): exit `0`, `observed_permission_mode: "auto"`, `observed_sandbox_enabled: true`, `observed_tools: ["Bash", "Edit", "Glob", "Grep", "Read", "Write"]`, `mcp_servers: []`, `Write` to `$GRAVITY_SCRATCH_DIR` (auto `--add-dir`) + `127.0.0.1` loopback bind succeeded with `permission_denials_count: 0`, `audit_ok: true`, `--cleanup-temps` removed temp/cache dirs, `--check-worktree` exit `0`, main checkout untouched.
 - Mixed `dispatch_wave.py` (`claude-opus-5-5` `medium` + `gpt-6.2-astra` `high` with default `--ignore-user-config` on `2.1.337` + `codex-cli 0.173.0`): exit `0`, `wave_ok: true`, `completed: 2`, `audit_ok: true`, `command_failures: 0`.
 - Quiet Sub-Orchestrator (`claude-fable-5-2` with `allow_subagents: true`, `subagent_model: "claude-opus-5-5"`):
   - `--safe-mode` intentionally ignores custom `--agents` definitions, while enabling built-in `Agent` + `CLAUDE_CODE_SUBAGENT_MODEL=claude-opus-5-5` preserves every `--safe-mode`/`--restricted`/Seatbelt guardrail and bills both `claude-fable-5-2` and `claude-opus-5-5`.
@@ -29,7 +29,7 @@ Recheck `claude --help` and re-run bounded probes after major CLI upgrades.
 
 ## Run JSON contract
 
-Write one fresh record per generation under `<scratchpad>/<task>.g<gen>.run.json` (where `<scratchpad>` is `<appDataDir>/brain/<conversation-id>/scratch/neon-orchestrator`).
+Write one fresh record per generation under `<scratchpad>/<task>.g<gen>.run.json` (where `<scratchpad>` is `<appDataDir>/brain/<conversation-id>/scratch/gravity-orchestrator`).
 
 ### Read-only record (default: Opus code review, Fable thought partner)
 
@@ -90,7 +90,7 @@ What `dispatch_claude.py` enforces on `workspace-write`:
 2. **Hardened CLI flags:** `--safe-mode --restricted --strict-mcp-config --disable-slash-commands --permission-prompts none`. `bypassPermissions` is refused before launch.
 3. **Explicit tool allowlist:**
    - With `allow_bash: true` (default): `--tools Read,Edit,Write,Grep,Glob,Bash` and `--allowedTools Read,Edit,Write,Grep,Glob`. Notice `Bash` is **never** blindly pre-allowed in `--allowedTools`, so every shell command passes the `auto` safety classifier AND the OS sandbox.
-   - With `allow_bash: false`: `--tools Read,Edit,Write,Grep,Glob` and `--allowedTools Read,Edit,Write,Grep,Glob` (zero shell execution; **required default for SwiftPM/Xcode/macOS-media targets** and ideal for pure edits where Neon runs tests on host).
+   - With `allow_bash: false`: `--tools Read,Edit,Write,Grep,Glob` and `--allowedTools Read,Edit,Write,Grep,Glob` (zero shell execution; **required default for SwiftPM/Xcode/macOS-media targets** and ideal for pure edits where the Lead runs tests on host).
 4. **Generated per-generation OS sandbox settings** (`<task>.g<gen>.settings.json`, passed via `--settings` when `allow_bash: true`):
    - `sandbox.enabled: true` (Seatbelt on macOS / bubblewrap on Linux)
    - `sandbox.allowUnsandboxedCommands: false` (disables the `dangerouslyDisableSandbox` escape hatch)
@@ -99,7 +99,7 @@ What `dispatch_claude.py` enforces on `workspace-write`:
    - `sandbox.filesystem.denyRead`: `["~/.ssh", "~/.aws", "~/.gnupg", "~/.netrc", "~/.config/gh", "~/.kube", "~/.docker/config.json"]` plus any optional `deny_read` paths (e.g., sibling Fork-and-Flush worktrees)
    - `sandbox.network.allowedDomains`: `[]` by default (offline shell commands; supply explicit hostnames only when a leg genuinely needs package/network access)
    - `sandbox.network.allowLocalBinding`: omitted by default; set `"allow_local_binding": true` in run JSON when tests bind localhost ports (HTTP/MCP/CLI e2e suites) so Seatbelt allows loopback without enabling outbound internet.
-5. **Private per-generation `$NEON_SCRATCH_DIR` (mounted via `--add-dir`), package caches, and env scrubbing:** creates fresh temp and cache dirs under the lead's temp root (refused if temp root sits inside `workspace` or any git repo), **passes `--add-dir <tmpdir>` AND exports `NEON_SCRATCH_DIR=<tmpdir>` automatically** so `--restricted` allows `Write`/`Read`/`Edit` of scratch verification scripts and `INTERNAL_CONTRACT.md` there (Seatbelt overrides Bash's `$TMPDIR` to `/tmp/claude-*`, which `Write`/`Read` cannot access; tell workers to use `$NEON_SCRATCH_DIR`), redirects `UV_CACHE_DIR`, `npm_config_cache`, `PIP_CACHE_DIR`, and `XDG_CACHE_HOME` there, and **scrubs secret-named & host-metadata env vars** (`KEY|TOKEN|SECRET|PASS|CREDENTIAL|AUTH|PRIVATE|COOKIE|CSRF|DATABASE_URL|REDIS_URL|SSH_AGENT_PID|^ANTIGRAVITY_`) before `os.execve` (recording only `scrubbed_env_count` in `dispatch.json`, never names or values).
+5. **Private per-generation `$GRAVITY_SCRATCH_DIR` (mounted via `--add-dir`), package caches, and env scrubbing:** creates fresh temp and cache dirs under the lead's temp root (refused if temp root sits inside `workspace` or any git repo), **passes `--add-dir <tmpdir>` AND exports `GRAVITY_SCRATCH_DIR=<tmpdir>` automatically** so `--restricted` allows `Write`/`Read`/`Edit` of scratch verification scripts and `INTERNAL_CONTRACT.md` there (Seatbelt overrides Bash's `$TMPDIR` to `/tmp/claude-*`, which `Write`/`Read` cannot access; tell workers to use `$GRAVITY_SCRATCH_DIR`), redirects `UV_CACHE_DIR`, `npm_config_cache`, `PIP_CACHE_DIR`, and `XDG_CACHE_HOME` there, and **scrubs secret-named & host-metadata env vars** (`KEY|TOKEN|SECRET|PASS|CREDENTIAL|AUTH|PRIVATE|COOKIE|CSRF|DATABASE_URL|REDIS_URL|SSH_AGENT_PID|^ANTIGRAVITY_`) before `os.execve` (recording only `scrubbed_env_count` in `dispatch.json`, never names or values).
 6. **Artifact, brief, & main-checkout protection:** refuses `brief` pointing to a `*.run.json` record, and refuses `additional_dirs` overlapping `artifact_dir` or the lead's main checkout on write legs.
 7. **Notice on silent settings validation:** `claude -p` silently ignores `--settings` JSON that fails schema validation. Keep generated settings strictly to verified schema keys and inspect `permission_denials` / sandbox behavior in smoke tests after CLI upgrades.
 
@@ -109,9 +109,9 @@ Pick `allow_bash` and `allow_local_binding` by toolchain before dispatching so w
 
 | Target toolchain | Recommended Claude config | Who runs build/tests |
 |---|---|---|
-| **SwiftPM, Xcode, iOS Simulator, VideoToolbox / HEVC** | `allow_bash: false` (pass SDK header dirs via `additional_dirs` if needed) | **Neon on host** (`swift test --scratch-path "$TMPDIR/..."`, `xcodebuild`) — macOS Seatbelt blocks nested SwiftPM `sandbox-exec`, Darwin `/var/folders/.../T` writes, and hardware encoders |
-| **Rust / Node / Python with localhost HTTP, MCP, or CLI server tests** | `write_mode: "auto"`, `allow_bash: true`, `"allow_local_binding": true` | Worker runs unit + loopback tests inside Seatbelt; Neon runs full integration checks |
-| **Rust / Node / Python pure unit tests or UI static checks** | `write_mode: "auto"`, `allow_bash: true`, `allow_local_binding: false` | Worker writes any scratch verify harness to `$NEON_SCRATCH_DIR` (`Write`/`Read` allowed via auto `--add-dir`) and runs offline checks |
+| **SwiftPM, Xcode, iOS Simulator, VideoToolbox / HEVC** | `allow_bash: false` (pass SDK header dirs via `additional_dirs` if needed) | **Lead on host** (`swift test --scratch-path "$TMPDIR/..."`, `xcodebuild`) — macOS Seatbelt blocks nested SwiftPM `sandbox-exec`, Darwin `/var/folders/.../T` writes, and hardware encoders |
+| **Rust / Node / Python with localhost HTTP, MCP, or CLI server tests** | `write_mode: "auto"`, `allow_bash: true`, `"allow_local_binding": true` | Worker runs unit + loopback tests inside Seatbelt; Lead runs full integration checks |
+| **Rust / Node / Python pure unit tests or UI static checks** | `write_mode: "auto"`, `allow_bash: true`, `allow_local_binding: false` | Worker writes any scratch verify harness to `$GRAVITY_SCRATCH_DIR` (`Write`/`Read` allowed via auto `--add-dir`) and runs offline checks |
 
 ### Quiet Sub-Orchestrator record (Fable 5.2 → Opus 5.5)
 
@@ -145,8 +145,8 @@ What `dispatch_claude.py` enforces when `allow_subagents: true`:
 1. **Pinned subagent model + print-mode wait safety:** `subagent_model` must be an explicit full Claude model ID (e.g., `claude-opus-5-5`); aliases and Haiku are refused. Passed via `CLAUDE_CODE_SUBAGENT_MODEL` (stripped on leaf runs) alongside `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0` (prevents Claude Code's 10m background kill ceiling). Instruct Fable in the brief NEVER to pass `model:` on `Agent` tool calls and to fan out parallel leaves in one foreground tool turn.
 2. **Confinement preserved:** adds `Agent` to `--tools` and `--allowedTools` while keeping `--safe-mode`, `--restricted`, `--strict-mcp-config`, `--disable-slash-commands`, `--permission-prompts none`, env scrubbing, and Seatbelt OS sandboxing intact (`Bash` is still never blindly pre-allowed).
 3. **Mechanical post-run audit:** `--parse` separates `local_bash` tasks (`bash_tasks_started/completed`) from real agent leaves (`subagent_tasks_started/completed`), reads sibling `<prefix>.dispatch.json`, and fails (`audit_ok: false`, exit `1`) if any unexpected model was billed, any `Agent(model=...)` override bypassed `subagent_model`, `subagent_tasks_started != subagent_tasks_completed`, `subagent_failed_count > 0`, `max_spawn_depth > 1`, or `observed_sandbox_enabled` is not `true` on a Bash write leg. Also emits `audit_warnings` if `allow_subagents: true` completed with `0` spawned leaves (parent worked solo).
-4. **Compact parent events & 429 cooldown:** `--forward-subagent-text` is off by default. `--parse` recovers trailing 0-turn empty async-subagent housekeeping results, surfaces `error_detail` / `api_error_status` / `rate_limited` / `rate_limit_resets_at` on `is_error=True` runs, and writes a shared cross-session cooldown marker (`/var/folders/.../neon-orch-claude-cooldown.json`) on 429 so parallel sessions fail fast before wasting generations (`--ignore-cooldown` overrides if needed).
-5. **Memory-first threads (optional `session_name`):** persist workstream context in Neon-owned `<scratchpad>/threads/<slug>.md` inlined into briefs (never `--add-dir` on write legs); `session_name` (`-n <name>`) is optional for human-readable `/resume` history.
+4. **Compact parent events & 429 cooldown:** `--forward-subagent-text` is off by default. `--parse` recovers trailing 0-turn empty async-subagent housekeeping results, surfaces `error_detail` / `api_error_status` / `rate_limited` / `rate_limit_resets_at` on `is_error=True` runs, and writes a shared cross-session cooldown marker (`/var/folders/.../gravity-orch-claude-cooldown.json`) on 429 so parallel sessions fail fast before wasting generations (`--ignore-cooldown` overrides if needed).
+5. **Memory-first threads (optional `session_name`):** persist workstream context in Lead-owned `<scratchpad>/threads/<slug>.md` inlined into briefs (never `--add-dir` on write legs); `session_name` (`-n <name>`) is optional for human-readable `/resume` history.
 
 ### All JSON record fields
 
@@ -185,7 +185,7 @@ What `dispatch_claude.py` enforces when `allow_subagents: true`:
    - `BypassSandbox: true` (when exposed)
    - `WaitMsBeforeAsync: 5000`
    - `NotificationTimeoutSeconds: 600` for standard read-only Opus/Fable (`medium`/`high`), **`1500`** for Opus `xhigh` builds (routinely 13–31m), and **`2400`** (up to `3600` with `max_budget_usd`) for multi-worker Fable→Opus sub-orchestrator or `dispatch_wave.py` builds
-   - Command: `python3 ~/.gemini/config/skills/neon-orchestrator/scripts/dispatch_claude.py /abs/scratch/<task>.g<gen>.run.json` (or `dispatch_wave.py --cleanup-temps <a.run.json> <b.run.json>` for a multi-leg quiet wave)
+   - Command: `python3 ~/.gemini/config/skills/gravity-orchestrator/scripts/dispatch_claude.py /abs/scratch/<task>.g<gen>.run.json` (or `dispatch_wave.py --cleanup-temps <a.run.json> <b.run.json>` for a multi-leg quiet wave)
    - If the record is invalid, artifacts already exist, or an active 429 cooldown is recorded, it fails synchronously with exit `2` without creating artifacts.
    - If launch succeeds, it prints one JSON receipt (`{"dispatch": ..., "pid": ..., "events": ..., "stderr": ..., "tmpdir": ...}`), `os.execv`s directly into `claude` (no wrapper shell, no `&`), and moves to an AGY background task. Record the returned `TaskId` via `manifest.py upsert`.
 2. **Wait reactively:** after launching the fleet and doing any useful independent lead work, end your turn. AGY wakes you on task completion or timeout notification. Do **not** poll `manage_task(Action="status")` in a loop.
@@ -193,7 +193,7 @@ What `dispatch_claude.py` enforces when `allow_subagents: true`:
 4. **Drain the fleet & clean up per-gen temp dirs in one sandboxed call:**
 
 ```bash
-python3 ~/.gemini/config/skills/neon-orchestrator/scripts/dispatch_claude.py --parse --write-last --cleanup-temps \
+python3 ~/.gemini/config/skills/gravity-orchestrator/scripts/dispatch_claude.py --parse --write-last --cleanup-temps \
   /abs/scratch/artifacts/task1.g1.events.jsonl \
   /abs/scratch/artifacts/task2.g1.events.jsonl
 ```
@@ -202,14 +202,14 @@ python3 ~/.gemini/config/skills/neon-orchestrator/scripts/dispatch_claude.py --p
 
 `--parse --write-last --cleanup-temps` returns compact JSON per run:
 - `complete`, `audit_ok`, `audit_issues`, `audit_warnings`, `expected_models`, `unexpected_models`, `agent_model_overrides`: `complete` is `true` iff a terminal `result` succeeded with non-empty text (recovering final non-empty text across trailing 0-turn empty async-subagent housekeeping results). When sibling `<prefix>.dispatch.json` exists, `audit_ok` mechanically verifies pinned models, zero `Agent(model=...)` overrides, `observed_sandbox_enabled: true` on Bash write legs, `subagent_tasks_started == subagent_tasks_completed`, `subagent_failed_count == 0`, and `max_spawn_depth <= 1` (`local_bash` tasks are tracked separately in `bash_tasks_started`/`bash_tasks_completed`). Inspect `audit_warnings` (e.g., `allow_subagents: true` with `0` spawned leaves). Exit code is `0` only if every parsed stream has `complete: true` and `audit_ok` is not `false`.
-- `api_error_status`, `rate_limited`, `rate_limit_resets_at`, `error_detail`, `cooldown_file`, `five_hour_utilization`: on 429 or `is_error=True` runs, `--parse` surfaces the exact error text directly and records the shared cooldown file so Neon never needs to read raw `.events.jsonl`.
+- `api_error_status`, `rate_limited`, `rate_limit_resets_at`, `error_detail`, `cooldown_file`, `five_hour_utilization`: on 429 or `is_error=True` runs, `--parse` surfaces the exact error text directly and records the shared cooldown file so the Lead never needs to read raw `.events.jsonl`.
 - `session_id`: exact Claude conversation UUID (store separately from AGY's `TaskId`).
 - `observed_model`, `model_usage_keys`, `observed_permission_mode`, `observed_sandbox_enabled`, `claude_code_version`, `observed_tools`, `mcp_servers`, `subagent_tasks_started`, `subagent_tasks_completed`, `subagent_failed_count`, `max_spawn_depth`: inspect on any `audit_ok: false` or `permission_denials_count > 0`; keep `observed_effort: "unknown"` unless exposed by the runtime.
 - `permission_denials_count` and `permission_denials_tools`: check whether the worker hit a sandbox/tool denial.
 - `status_line`: parsed final status line (`DONE`, `BLOCKED: ...`, `ESCALATE: ...`, `CHECKPOINT: ...`).
 - `last_message`: path to `<task>.g<gen>.last.md` extracted from the clean terminal result. Read `.last.md` (not the giant raw `events.jsonl`) to adjudicate the findings or verify the work.
 
-**Completion criteria:** process exit `0` + `--parse` `complete: true` + non-empty `.last.md` + Neon's verification of the actual diff/report. Partial assistant text or an empty stream is never completion.
+**Completion criteria:** process exit `0` + `--parse` `complete: true` + non-empty `.last.md` + Lead verification of the actual diff/report. Partial assistant text or an empty stream is never completion.
 
 ## Stopping, resuming, and forking
 
@@ -223,9 +223,9 @@ python3 ~/.gemini/config/skills/neon-orchestrator/scripts/dispatch_claude.py --p
 - **Read-only legs** (`Read,Grep,Glob`, `--restricted`, `--safe-mode`, `dontAsk`, `--permission-prompts none`): no shell, no file writes, no MCPs, file reads confined to `workspace` (+ explicit `additional_dirs`).
 - **Write legs with `allow_bash: false`**: no shell at all; `Edit`/`Write` confined to `workspace` (+ `additional_dirs`), and `--restricted` blocks writes to settings, git, and tool-config files.
 - **Write legs with `allow_bash: true`**: OS Seatbelt/bubblewrap sandbox (`allowUnsandboxedCommands: false`) confines shell writes to `workspace`, private `TMPDIR`, and private cache dir, with network blocked by default (`allowedDomains: []`). `dispatch_claude.py` scrubs secret-named & `ANTIGRAVITY_*` env vars before `execve` and denies reads to `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.netrc`, `~/.config/gh`, `~/.kube`, `~/.docker/config.json` (plus any explicit `deny_read` paths); this reduces local credential exposure significantly, though it is not a remote credential-gateway substitute if untrusted code reads non-standard local files.
-- **Write legs with `allow_subagents: true`**: spawned Opus leaves share the linked worktree, Seatbelt sandbox, `TMPDIR`, process-wide toolset, and process-wide `--effort` with Fable. Require disjoint file ownership, `≤4` concurrent leaves, and Fable-owned sequential test runs in the [sub-orchestrator brief](briefs-and-repairs.md#sub-orchestrator-brief); check `audit_ok: true` (incl. `max_spawn_depth <= 1`) on `--parse`, run `--check-worktree`, exclude untracked `.claude/.cc-writes` from commits, and commission Neon + Astra `high` cross-family review on non-trivial diffs.
+- **Write legs with `allow_subagents: true`**: spawned Opus leaves share the linked worktree, Seatbelt sandbox, `TMPDIR`, process-wide toolset, and process-wide `--effort` with Fable. Require disjoint file ownership, `≤4` concurrent leaves, and Fable-owned sequential test runs in the [sub-orchestrator brief](briefs-and-repairs.md#sub-orchestrator-brief); check `audit_ok: true` (incl. `max_spawn_depth <= 1`) on `--parse`, run `--check-worktree`, exclude untracked `.claude/.cc-writes` from commits, and commission Lead + Codex Astra `high` cross-family review on non-trivial diffs.
 - **Write legs with `allow_git_commit: true`**: grants write access to the linked worktree's `gitdir` plus shared `objects`, `refs`, and `logs` (never `config` or `hooks`). That still allows a compromised worker to modify `commondir`, `gitdir`, or any branch ref in `refs/heads/*`, or plant a nested `.git` repo inside the worktree. Therefore:
-  1. Keep `allow_git_commit: false` unless committing inside the worktree is explicitly needed (prefer letting Neon inspect and commit the worktree changes).
+  1. Keep `allow_git_commit: false` unless committing inside the worktree is explicitly needed (prefer letting the Lead inspect and commit the worktree changes).
   2. Record `main` and integration-branch SHAs before launch and re-verify them before integrating.
   3. Always run `dispatch_claude.py --check-worktree <worktree-root>` (sandboxed) after the worker stops and before running any `git` command inside that worktree (`git worktree remove` included).
   4. Review the actual diff before running tests or scripts modified by the worker.

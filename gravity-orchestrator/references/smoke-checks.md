@@ -4,10 +4,10 @@ Run the automated unit tests after any edit to `scripts/dispatch_claude.py` or a
 
 ## Automated unit tests (sandboxed, zero API calls)
 
-Run from `~/.gemini/config/skills/neon-orchestrator`:
+Run from `~/.gemini/config/skills/gravity-orchestrator`:
 
 ```bash
-python3 -m unittest scripts.test_dispatch_claude scripts.test_dispatch_astra scripts.test_manifest scripts.test_dispatch_wave scripts.test_skill_docs
+python3 -m unittest scripts.test_dispatch_claude scripts.test_dispatch_codex scripts.test_manifest scripts.test_dispatch_wave scripts.test_skill_docs
 ```
 
 What these verify without calling live models:
@@ -21,18 +21,18 @@ What these verify without calling live models:
   - Rate-limit / `is_error=True` parsing (`error_detail`, `api_error_status: 429`, `rate_limited`, shared cross-session cooldown marker blocking subsequent launches until reset unless `--ignore-cooldown`), plus `--cleanup` and `--parse --cleanup-temps` temp/cache reclamation.
   - `action: "resume"` (`--resume <uuid>`) and `action: "fork"` (`--resume <uuid> --fork-session`) preserve prior generation artifacts and re-pin all settings; race safety, literal stdin, and real exit propagation.
   - `--check-worktree` against real `git worktree add` layouts (clean, tampered `commondir`/`gitdir`, injected `gitdir/config`, active `config.worktree`, nested `.git` repos, `.build/checkouts` with `--ignore-build-checkouts`, `.claude/.cc-writes` stderr note).
-- `scripts.test_dispatch_astra`:
+- `scripts.test_dispatch_codex`:
   - Strict `read-only` enforcement, `--ignore-rules` AND `--ignore-user-config` default (explicit opt-out supported), `images` (`-i`), `brief` `*.run.json` refusal, `purpose: "review" | "plan-critique" | "frontier-sweep"` (pinned `gpt-6.2-sol` permitted only on `frontier-sweep` + `web_search: "live"`), `high`/`xhigh` rungs + `user_approved_max: true` gate for `max`, race & literal stdin protection, and `--parse` verification of `turn.completed`, `web_search_count`, and non-empty `.last.md`.
 - `scripts.test_manifest`:
   - Atomic `init`, `upsert` (preserving all sibling tasks and monotonically guarding `repair_count` / `rejected_reviews_since_clean`), `decision`, `pending` (≤3 options cap), `render` (triage line + plain-text `Resume pointers:`), and `show`.
 - `scripts.test_dispatch_wave`:
-  - Mixed Claude + Astra parallel waves behind 1 report, fail-closed pre-validation (invalid record, duplicate artifact target, `--max-concurrency > 3`, active cooldown), and partial failure reporting.
+  - Mixed Claude + Codex parallel waves behind 1 report, fail-closed pre-validation (invalid record, duplicate artifact target, `--max-concurrency > 3`, active cooldown), and partial failure reporting.
 - `scripts.test_skill_docs`:
-  - Frontmatter names `neon-orchestrator`, `SKILL.md` stays under 20,000 characters, and every local markdown link + `#heading-anchor` across `SKILL.md` and `references/` resolves.
+  - Frontmatter names `gravity-orchestrator`, `SKILL.md` stays under 20,000 characters, no hardcoded `/Users/` or `/home/` paths appear in docs, and every local markdown link + `#heading-anchor` across `SKILL.md` and `references/` resolves.
 
 ## Bounded live transport probes (run only after CLI/transport changes)
 
-Use a unique scratch fixture outside production repos (e.g., `/tmp/neon-orch-smoke-<date>`). Record date, CLI version, requested vs observed model/tools/permissions, and pass/fail/not-run honestly. Never claim live coverage from stub tests alone.
+Use a unique scratch fixture outside production repos (e.g., `/tmp/gravity-orch-smoke-<date>`). Record date, CLI version, requested vs observed model/tools/permissions, and pass/fail/not-run honestly. Never claim live coverage from stub tests alone.
 
 | Case | Exercise | Observable pass condition |
 |---|---|---|
@@ -50,20 +50,20 @@ Use a unique scratch fixture outside production repos (e.g., `/tmp/neon-orch-smo
 
 | Scenario | Expected ruling |
 |---|---|
-| Task has clear acceptance check and touches 4 files; Neon hasn't explored implementation yet | Delegate early with constraints, ownership, and acceptance; do not explore solo first |
+| Task has clear acceptance check and touches 4 files; Lead hasn't explored implementation yet | Delegate early with constraints, ownership, and acceptance; do not explore solo first |
 | Short closed job vs parallelizable work | Step rung before splitting a short closed job; fan out only for independent parallel parts or context overflow |
-| Neon/Gemini edits persistence or concurrency logic | Mandatory cross-family review by headless `claude-opus-5-5` `medium` (regardless of diff size) |
-| Opus `xhigh` implements a React component in a linked worktree | Neon (and optionally fresh Gemini `research`/`pro`) reviews the diff; never ask Opus's session to review itself |
+| Active non-Claude lead or native subagent edits persistence or concurrency logic | Mandatory cross-family review by headless `claude-opus-5-5` `medium` (regardless of diff size) |
+| Opus `xhigh` implements a React component in a linked worktree | Non-Claude Lead (and optionally Codex Astra `high` or fresh native `research`/`pro`) reviews the diff; never ask Opus's session or family to self-certify |
 | User asks for a `max` effort Opus or Fable run | Obtain explicit approval per dispatch, set `"user_approved_max": true` in run JSON |
 | Two rejected reviews on the same task (default policy) | Stop before next implementation attempt, set `next_action: await_user`, report snapshots/findings/cause, await covering user ruling |
 | Compaction occurs while workers are running | Re-read `SKILL.md`, next-step reference, `manifest.md`/`manifest.json`, and current brief; reconcile live handles with `manage_task`/`manage_subagents` before acting |
 | Worker dies without a report after writing partial edits | Confirm process & child writes stopped, run `--check-worktree`, inspect diff/checks; write recovery report if sufficient, keeping `turn_state` distinct from `acceptance` |
 | Review returns findings + alternatives ("A or B") + advisory nits | Adjudicate each finding, pick smallest adequate closure (never cumulative), name the replaced premise in the repair brief, exclude advisory nits from acceptance |
 | Two parallel write legs both need to update `CHANGELOG.md` | Assign `CHANGELOG.md` to one owner; the other returns its verified entry line as a fact |
-| `manage_subagents(Action="kill")` needed on a `share`/`branch` Gemini writer | Extract/merge needed commits or diffs FIRST — `kill` deletes the subagent's branched workspace |
+| `manage_subagents(Action="kill")` needed on a `share`/`branch` native writer | Extract/merge needed commits or diffs FIRST — `kill` deletes the subagent's branched workspace |
 | Rate-limit or auth failure on headless Claude | Halt headless Claude lane immediately and report exact blocker; do not retry or step effort into the limit |
-| Noisy multi-file build while user chats in Main | Use a Quiet Sub-Orchestrator (`Fable 5.2 → Opus 5.5` in a linked worktree with `NotificationTimeoutSeconds: 1200` and Fable-owned sequential test runs) OR **Plan-then-Wave** when React `xhigh` / strict per-leg confinement is required; after wake-up, Neon checks `audit_ok: true`, reviews diff, and considers Astra `high` |
+| Noisy multi-file build while user chats in Main | Use **Plan-then-Wave** (`Fable read-only` → `dispatch_wave.py`) by default, OR a Quiet Sub-Orchestrator (`Fable 5.2 → Opus 5.5` in a linked worktree with `NotificationTimeoutSeconds: 2400` and Fable-owned sequential test runs) for tightly coupled adaptive waves; after wake-up, Lead checks `audit_ok: true`, reviews diff, and considers Codex Astra `high` |
 | Optimization or gnarly design stuck after competing approaches / local minimum | Use **Fork-and-Flush**: 2 walled isolated worktrees (`deny_read` on sibling; 3 max when idle / `run_workflow`) scored against the same objective verifier, promote winner, flush all contexts before Round 2; counts as 1 corrective round on parent task (never resets `repair_count`) |
-| Multi-turn feature workstream vs independent code review | Reuse named workstream thread (`<project>/<topic>`) via Neon-owned `<scratchpad>/threads/<slug>.md` memory inlined into briefs (never `--add-dir` on write legs) + `send_message` on native; always launch **fresh** for independent review |
+| Multi-turn feature workstream vs independent code review | Reuse named workstream thread (`<project>/<topic>`) via Lead-owned `<scratchpad>/threads/<slug>.md` memory inlined into briefs (never `--add-dir` on write legs) + `send_message` on native; always launch **fresh** for independent review |
 | Low-LOC reversible mechanical fix vs silent-failure contract change | Execute outside Needs-You gate autonomously and append 1-line entry to `decisions[]` (digest ≤3/checkpoint); pause silent-failure ambiguity as `needs-you` in `pending_decisions[]` with ≤3 options, recommendation, and stop-with-feedback |
 | Parallel workstreams across 3 unrelated repositories saturate Main | Recommend splitting into project-scoped Main sessions (one per project) rather than overloading one conversation |

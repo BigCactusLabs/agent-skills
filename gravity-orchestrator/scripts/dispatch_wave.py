@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Deterministic quiet wave runner for neon-orchestrator (Plan-then-Wave, parallel review waves,
+"""Deterministic quiet wave runner for gravity-orchestrator (Plan-then-Wave, parallel review waves,
 and Fork-and-Flush rounds).
 
-Runs 1..6 pinned headless Claude/Astra `.run.json` records in parallel up to `--max-concurrency`
-(capped at 3), waits for all legs behind ONE wake-up to Neon, forwards SIGINT/SIGTERM cleanly to
+Runs 1..6 pinned headless Claude/Codex `.run.json` records in parallel up to `--max-concurrency`
+(capped at 3), waits for all legs behind ONE wake-up to the Lead, forwards SIGINT/SIGTERM cleanly to
 active children, parses every leg (`--write-last` on Claude), and prints one compact JSON summary.
 
 Exit codes:
@@ -26,8 +26,8 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
-import dispatch_astra
 import dispatch_claude
+import dispatch_codex
 
 
 MAX_WAVE_LEGS = 6
@@ -43,7 +43,7 @@ def classify_runner(record):
     if model.startswith("claude-"):
         return "claude"
     if model.startswith("gpt-"):
-        return "astra"
+        return "codex"
     raise ValueError(f"unsupported model family for dispatch_wave: {model!r} (expected claude-* or gpt-*)")
 
 
@@ -68,7 +68,7 @@ def prevalidate_wave(record_paths, ignore_cooldown=False):
             has_claude = True
             _, _, _, paths, _, _, _ = dispatch_claude.prepare(record, record_path=rpath)
         else:
-            _, _, _, paths, _ = dispatch_astra.prepare(record, record_path=rpath)
+            _, _, _, paths, _ = dispatch_codex.prepare(record, record_path=rpath)
         dpath = paths["dispatch"]
         if dpath in seen_dispatch_paths:
             raise ValueError(f"duplicate task/generation artifact target inside wave: {dpath}")
@@ -84,7 +84,7 @@ def prevalidate_wave(record_paths, ignore_cooldown=False):
             "dispatch": dpath,
         })
 
-    if has_claude and not ignore_cooldown and not os.environ.get("NEON_ORCH_IGNORE_COOLDOWN"):
+    if has_claude and not ignore_cooldown and not os.environ.get("GRAVITY_ORCH_IGNORE_COOLDOWN"):
         active = dispatch_claude.read_active_cooldown()
         if active is not None:
             raise ValueError(
@@ -113,7 +113,7 @@ def run_single_leg(spec, active_procs, proc_lock, stop_event, ignore_cooldown=Fa
             cmd.append("--ignore-cooldown")
         cmd.append(str(spec["record_path"]))
     else:
-        cmd = [sys.executable, str(SCRIPT_DIR / "dispatch_astra.py"), str(spec["record_path"])]
+        cmd = [sys.executable, str(SCRIPT_DIR / "dispatch_codex.py"), str(spec["record_path"])]
 
     proc = subprocess.Popen(
         cmd,
@@ -145,7 +145,7 @@ def run_single_leg(spec, active_procs, proc_lock, stop_event, ignore_cooldown=Fa
             cleanup_temps=cleanup_temps,
         )
     else:
-        summary = dispatch_astra.parse_events_file(spec["events"])
+        summary = dispatch_codex.parse_events_file(spec["events"])
 
     result = {
         "record": str(spec["record_path"]),

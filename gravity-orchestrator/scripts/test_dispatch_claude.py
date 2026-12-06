@@ -54,7 +54,7 @@ print(json.dumps({
     "cwd": os.getcwd(),
     "pid": os.getpid(),
     "tmpdir": os.environ.get("TMPDIR"),
-    "neon_scratch_dir": os.environ.get("NEON_SCRATCH_DIR"),
+    "gravity_scratch_dir": os.environ.get("GRAVITY_SCRATCH_DIR"),
     "code_mode_env": os.environ.get("CLAUDE_CODE_EXPERIMENTAL_CODE_MODE"),
     "subagent_model_env": os.environ.get("CLAUDE_CODE_SUBAGENT_MODEL"),
     "bg_wait_ceiling_env": os.environ.get("CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS"),
@@ -161,7 +161,7 @@ sys.exit(code)
 
 class DispatchClaudeTests(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(prefix="neon-orch-dispatch-")
+        self.temp = tempfile.TemporaryDirectory(prefix="gravity-orch-dispatch-")
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name).resolve()
         self.workspace = self.root / "repo with spaces"
@@ -175,7 +175,7 @@ class DispatchClaudeTests(unittest.TestCase):
             **os.environ,
             "PATH": f"{binary}{os.pathsep}{os.environ['PATH']}",
             "TMPDIR": str(self.root),
-            "NEON_ORCH_NO_FALLBACK_CLAUDE": "1",
+            "GRAVITY_ORCH_NO_FALLBACK_CLAUDE": "1",
             "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE": "1",
             "CLAUDE_CODE_SUBAGENT_MODEL": "leaked-model",
             "GITHUB_TOKEN": "ghp_test_secret",
@@ -377,10 +377,10 @@ class DispatchClaudeTests(unittest.TestCase):
         self.assertEqual(argv[argv.index("--permission-mode") + 1], "auto")
         self.assertEqual(argv[argv.index("--permission-prompts") + 1], "none")
         self.assertIn("--settings", argv)
-        # Private per-generation scratch dir is mounted via --add-dir and NEON_SCRATCH_DIR
+        # Private per-generation scratch dir is mounted via --add-dir and GRAVITY_SCRATCH_DIR
         self.assertIn("--add-dir", argv)
         self.assertEqual(argv[argv.index("--add-dir") + 1], probe["tmpdir"])
-        self.assertEqual(probe["neon_scratch_dir"], probe["tmpdir"])
+        self.assertEqual(probe["gravity_scratch_dir"], probe["tmpdir"])
 
         sb = probe["settings"]["sandbox"]
         self.assertTrue(sb["enabled"])
@@ -910,7 +910,7 @@ class DispatchClaudeTests(unittest.TestCase):
 
     def test_rate_limit_error_detail_and_cross_session_cooldown(self):
         cooldown_path = self.root / "cooldown.json"
-        env = {**self.env, "NEON_ORCH_COOLDOWN_FILE": str(cooldown_path), "STUB_RATE_LIMIT": "1"}
+        env = {**self.env, "GRAVITY_ORCH_COOLDOWN_FILE": str(cooldown_path), "STUB_RATE_LIMIT": "1"}
         res1 = self.run_record({**self.record, "generation": 1}, env=env)
         self.assertEqual(res1.returncode, 1)
 
@@ -928,7 +928,7 @@ class DispatchClaudeTests(unittest.TestCase):
         self.assertTrue(cooldown_path.is_file())
 
         # Subsequent launch fails fast synchronously without creating g2 artifacts
-        env_next = {**self.env, "NEON_ORCH_COOLDOWN_FILE": str(cooldown_path)}
+        env_next = {**self.env, "GRAVITY_ORCH_COOLDOWN_FILE": str(cooldown_path)}
         res2 = self.run_record({**self.record, "generation": 2}, env=env_next)
         self.assertEqual(res2.returncode, 2)
         self.assertIn("cooldown", res2.stderr)

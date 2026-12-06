@@ -16,9 +16,9 @@ SCRIPT = Path(__file__).with_name("manifest.py")
 
 class ManifestTests(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(prefix="neon-orch-manifest-")
+        self.temp = tempfile.TemporaryDirectory(prefix="gravity-orch-manifest-")
         self.addCleanup(self.temp.cleanup)
-        self.scratch = Path(self.temp.name).resolve() / "neon-orchestrator"
+        self.scratch = Path(self.temp.name).resolve() / "gravity-orchestrator"
 
     def run_cli(self, *args):
         return subprocess.run(

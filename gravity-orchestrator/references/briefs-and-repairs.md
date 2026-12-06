@@ -4,15 +4,15 @@ Read the brief template before dispatch. Read [before implementation](#before-im
 
 ## Worker brief
 
-Make every brief self-contained without inherited conversation: keep task/revision/generation, scope, ownership, permissions, acceptance, and report ownership explicit. Put **stable shared constraints first** and **task-specific inputs last** (aids reuse and prompt-cache prefix stability without promising cache hits). Carry already verified facts, ruled-out approaches, and accessible file paths; pass large scout outputs by file path rather than copying them through Neon's context. Omit inapplicable fields.
+Make every brief self-contained without inherited conversation: keep task/revision/generation, scope, ownership, permissions, acceptance, and report ownership explicit. Put **stable shared constraints first** and **task-specific inputs last** (aids reuse and prompt-cache prefix stability without promising cache hits). Carry already verified facts, ruled-out approaches, and accessible file paths; pass large scout outputs by file path rather than copying them through the Lead's context. Omit inapplicable fields.
 
 Never strip the three standing clauses: **Status contract**, **Destructive-command floor**, and **Report bound**.
 
 ```text
-Role: bounded leaf worker; Gemini 4 Neon remains the sole user-facing lead. Do not spawn subagents or delegate.
+Role: bounded leaf worker; the Antigravity lead remains the sole user-facing lead. Do not spawn subagents or delegate.
 Stay within assigned ownership. Ownership limits which repository files you edit; it does not cover
 process scratch. Write scratch verification harnesses, helper scripts, `INTERNAL_CONTRACT.md`, and logs
-to `$NEON_SCRATCH_DIR` (on Claude write legs, `$NEON_SCRATCH_DIR` is mounted via `--add-dir` so
+to `$GRAVITY_SCRATCH_DIR` (on Claude write legs, `$GRAVITY_SCRATCH_DIR` is mounted via `--add-dir` so
 `Write`/`Read`/`Edit` and `Bash` all work there outside every repository; do NOT invoke `Write`/`Read`
 on `/tmp/claude-*`, which Seatbelt sets as Bash `$TMPDIR` outside `--add-dir`). Never point
 `TMPDIR`, `HOME`, `XDG_*`, or a test runner's temp root inside a worktree or any git repository. If a
@@ -32,7 +32,7 @@ exit status. Do not report DONE while an owned check is still running. A failing
 once at the same tree: a pass is a flake to report, a second failure is real. One named
 infrastructure failure may rerun once per task; report it. Never weaken an assertion or raise a
 timeout without a lead ruling. Report missing prerequisites once; do not guess setup.
-Use the repair remedy Neon chose; alternatives are not cumulative requirements.
+Use the repair remedy the Lead chose; alternatives are not cumulative requirements.
 If the requested change already exists on another branch or commit, stop and report that in one line.
 At a phase boundary, invalidated plan, or repeated investigation without new evidence, return a
 semantic checkpoint with decisions and remaining work.
@@ -41,7 +41,7 @@ SHA plus dirty/untracked files) and change nothing after DONE. A draft, or a UI 
 verification evidence, ends CHECKPOINT with what remains.
 
 Report bound: keep the final summary compact (at most 150 lines); put long material in an assigned
-artifact path (read-only workers return findings directly for Neon to save). Return: what
+artifact path (read-only workers return findings directly for the Lead to save). Return: what
 changed/found, exact paths, checks with actual results, deviations, unresolved risks, final
 snapshot, and observed model/effort (report `unknown` if unavailable; never infer from requested
 settings). Include task/revision/generation.
@@ -61,22 +61,22 @@ Checkpoint: [path if continuing/replacing; superseded decisions]
 Constraints: [repo rules, invariants, permitted tools/actions]
 Acceptance: [contract-derived expected cases and verified commands]
 Verification owners: [implementer's regressions; integration and docs-sync owners]
-Reports: [who returns content vs assigned path; Neon saves headless `.last.md` from stream-json]
+Reports: [who returns content vs assigned path; Lead saves headless `.last.md` from stream-json]
 ```
 
 ## Code-review brief
 
 Use with headless **Opus** (`claude-opus-5-5`, `medium` default / `xhigh` retry, `Read,Grep,Glob`) or headless **Astra** (`gpt-6.2-astra`, `high` default / `xhigh` retry, `sandbox_mode="read-only"` with `--ignore-rules`):
 
-- Include the standing clauses above plus: **Read-only code reviewer. No file edits, no git mutations, no agent spawning, no external messages.** (For Opus: no shell execution; for Astra: read-only inspection commands like `git diff`/`rg`/`sed` are permitted inside `read-only` sandbox — avoid heredocs `<<EOF`, which fail under Codex `read-only`, and return any test/reproduction commands to Neon rather than trying to mutate state.)
+- Include the standing clauses above plus: **Read-only code reviewer. No file edits, no git mutations, no agent spawning, no external messages.** (For Opus: no shell execution; for Codex Astra: read-only inspection commands like `git diff`/`rg`/`sed` are permitted inside `read-only` sandbox — avoid heredocs `<<EOF`, which fail under Codex `read-only`, and return any test/reproduction commands to the Lead rather than trying to mutate state.)
 - Supply:
   1. Exact reviewed snapshot: base SHA, target SHA or diff file path (via `additional_dirs` if outside `workspace`), changed + untracked file inventory (and hashes if reviewing dirty files).
   2. Authoritative contracts/schemas and revision, behavior table or prior rulings, ownership/exclusions, and which tests/checks already ran with their actual results.
   3. Author-reported risks/deviations passed strictly as **unverified leads** (never include the author's verdict or full reasoning transcript).
-  4. For repair reviews: prior finding IDs and Neon's accepted rulings so closure vs regressions vs new defects stay separate.
+  4. For repair reviews: prior finding IDs and the Lead's accepted rulings so closure vs regressions vs new defects stay separate.
 - Require per finding:
   - Finding ID, classification (`defect`, `contract-decision`, `integration-owned`, or `advisory`), severity, exact `path:line`, trigger, expected vs observed result, impact, and evidence.
-  - Label defects `CONFIRMED` only when supplied evidence proves them; label reasoning-only concerns `PLAUSIBLE`. Return any needed reproduction command to Neon instead of trying to run it.
+  - Label defects `CONFIRMED` only when supplied evidence proves them; label reasoning-only concerns `PLAUSIBLE`. Return any needed reproduction command to the Lead instead of trying to run it.
   - State the **smallest adequate closure** where clear; label alternative remedies as alternatives (not cumulative requirements).
   - Return the reviewed snapshot, closure status of prior finding IDs, and evidence gaps.
 - End with `DONE`, `BLOCKED: ...`, or `ESCALATE: ...`. (`DONE` means review finished, never code approval.)
@@ -85,9 +85,9 @@ Use with headless **Opus** (`claude-opus-5-5`, `medium` default / `xhigh` retry,
 
 Use with headless `claude-fable-5-2` (`medium` default; `high` selectively for unusually hard reframing; strict `read-only`, `Read,Grep,Glob`). Omit diff-review boilerplate and defect severity labels for conceptual work:
 
-- Include the standing clauses (Status contract, Destructive-command floor, Report bound) and: **Read-only adversarial and creative thought partner to Gemini 4 Neon. Do not edit files, run commands, implement code, or spawn agents.**
+- Include the standing clauses (Status contract, Destructive-command floor, Report bound) and: **Read-only adversarial and creative thought partner to the Antigravity lead. Do not edit files, run commands, implement code, or spawn agents.**
 - Supply:
-  1. **The question / decision:** what Neon is trying to resolve and why it matters.
+  1. **The question / decision:** what the Lead is trying to resolve and why it matters.
   2. **Goals, constraints, and non-goals:** hard invariants, deadlines, compatibility limits, user preferences.
   3. **Current evidence and proposal (if one exists):** exact file paths (inside `workspace` or `additional_dirs`) and what has already been tried or ruled out.
 - Ask Fable to:
@@ -96,19 +96,19 @@ Use with headless `claude-fable-5-2` (`medium` default; `high` selectively for u
   3. **Construct concrete counterexamples:** show specific scenarios/inputs where the leading design breaks or degrades.
   4. **Propose distinguishing evidence or experiments:** what single cheap check, prototype, or measurement would change its assessment.
   5. **Separate facts from hypotheses:** label creative hypotheses clearly apart from facts verified in the files.
-- End with `DONE`, `BLOCKED: ...`, or `ESCALATE: ...`. Neon evaluates the ideas and owns the final decision.
+- End with `DONE`, `BLOCKED: ...`, or `ESCALATE: ...`. The Lead evaluates the ideas and owns the final decision.
 
 ## Sub-orchestrator brief
 
 Use with a Quiet Sub-Orchestrator — headless **Fable 5.2** (`claude-fable-5-2`, `allow_subagents: true`, `subagent_model: "claude-opus-5-5"`) or a scoped native AGY `define_subagent(..., EnableSubagentTools=True)` — to run a multi-worker build or audit behind **one wake-up** ([topologies](topologies.md#quiet-sub-orchestrator-one-wake-up)).
 
 - Include the standing clauses (Status contract, Destructive-command floor, Report bound) and replace the leaf-worker role line with:
-  - **Role:** `Quiet Sub-Orchestrator (Level 2) for <project>/<topic>. Gemini 4 Neon remains the sole user-facing lead and final reviewer. Hold your turn open across internal waves and wake Neon ONCE with your final report.`
+  - **Role:** `Quiet Sub-Orchestrator (Level 2) for <project>/<topic>. The Antigravity lead remains the sole user-facing lead and final reviewer. Hold your turn open across internal waves and wake the Lead ONCE with your final report.`
   - **Bounded depth, pinned model, & foreground fan-out:** `Spawn Level-3 LEAF subagents only (cap ≤4 concurrent leaves; never allow leaves to spawn grandchildren — dispatch_claude.py --parse audits max_spawn_depth <= 1). NEVER pass a \`model\` parameter on \`Agent\` tool calls — omit \`model\` so \`CLAUDE_CODE_SUBAGENT_MODEL\` pins every leaf to \`claude-opus-5-5\` (\`--parse\` fails \`audit_ok: false\` on any override such as \`sonnet\` or moving aliases). On read-only Claude audits, prefer \`Explore\` leaves (which mechanically lack \`Agent\`). Fan out parallel \`Agent\` calls in ONE foreground tool turn (omit \`run_in_background\` / set \`false\`) so all leaves join before your next turn — NEVER spawn background leaves and emit a holding text reply. Do not work solo when fan-out was assigned (\`--parse\` warns on 0 spawned leaves). Keep every leaf brief self-contained, cache-first, and constrained to the destructive-command floor.`
   - **Disjoint ownership & sequential test ownership:** `Write an internal contract and disjoint per-file ownership plan before launching parallel writers so sibling builders never touch overlapping files. On build legs, run test/build commands yourself sequentially AFTER parallel builders join — never let concurrent leaves run competing test suites in one worktree. Treat internal review passes as same-family draft critique (max 2 internal polish passes; not a read-only security gate).`
-  - **Park-and-checkpoint escalation:** `Decide routine local choices within the settled contract and list them concisely in your final report for Neon's decisions ledger. If a non-blocking taste/design question arises mid-build, PARK that item, finish all independent work cleanly, record exact finished vs remaining files, and end CHECKPOINT: <blocked item + ≤3 options + one recommendation + stop-with-feedback note>. Abort immediately with ESCALATE: only on root blockers or destructive-floor triggers.`
+  - **Park-and-checkpoint escalation:** `Decide routine local choices within the settled contract and list them concisely in your final report for the Lead's decisions ledger. If a non-blocking taste/design question arises mid-build, PARK that item, finish all independent work cleanly, record exact finished vs remaining files, and end CHECKPOINT: <blocked item + ≤3 options + one recommendation + stop-with-feedback note>. Abort immediately with ESCALATE: only on root blockers or destructive-floor triggers.`
 - Inline relevant workstream memory from `<scratchpad>/threads/<slug>.md` directly into the brief (never pass `<scratchpad>/threads/` via `--add-dir` on write legs). Supply resolved `delegation_policy`, exact workspace/base SHA, readiness/verified test commands, authoritative contract, and acceptance criteria.
-- Internal polish passes belong to one generation's attempt; any follow-up correction Neon commissions after inspecting the snapshot increments the parent task's `repair_count`. Internal Opus reviews never replace Neon's diff review or Astra `high` cross-family review.
+- Internal polish passes belong to one generation's attempt; any follow-up correction the Lead commissions after inspecting the snapshot increments the parent task's `repair_count`. Internal Opus reviews never replace Lead diff review or Codex Astra `high` cross-family review.
 
 ## Fork-and-flush round brief
 
@@ -120,7 +120,7 @@ Use when dispatching walled search branches to escape local minima or compare co
 
 ## Before implementation
 
-Neon settles behavior within authorized scope before dispatching code on interacting state rules in a silent-failure domain (persistence, concurrency/ownership, security, finality, temporal resolution, live writes):
+The Lead settles behavior within authorized scope before dispatching code on interacting state rules in a silent-failure domain (persistence, concurrency/ownership, security, finality, temporal resolution, live writes):
 
 1. Name authoritative contracts and machine-readable schemas (with versions). Check proposed types, optional fields, and acceptance cases against them; resolve contradictions before coding and bump `brief_revision`.
 2. Write the smallest behavior table that determines every interacting case:
@@ -135,7 +135,7 @@ Neon settles behavior within authorized scope before dispatching code on interac
 
 ## Checkpoints
 
-For long legs, assign a checkpoint artifact (`<scratchpad>/artifacts/<task>.g<gen>.checkpoint.md`, saved by Neon for read-only/headless workers). At a milestone, phase boundary, invalidated plan, or repeated investigation without new evidence, capture:
+For long legs, assign a checkpoint artifact (`<scratchpad>/artifacts/<task>.g<gen>.checkpoint.md`, saved by the Lead for read-only/headless workers). At a milestone, phase boundary, invalidated plan, or repeated investigation without new evidence, capture:
 - `task`, `brief_revision`, `generation`
 - Objective, completed work, settled decisions with reasons, ruled-out dead ends
 - Open questions, next concrete action
@@ -149,12 +149,12 @@ Classify every failure **before** changing model or effort:
 
 | Evidence | Next action |
 |---|---|
-| Missing tool/file, contradictory brief, invalid verifier, or oversized context | Fix the brief or split inputs; **retain tier**. Move tool-bound legs to native AGY / Neon; never widen permissions |
+| Missing tool/file, contradictory brief, invalid verifier, or oversized context | Fix the brief or split inputs; **retain tier**. Move tool-bound legs to native AGY / Lead; never widen permissions |
 | Missing dependency, OOM kill, contended port/DB/simulator, transient infra error | Fix readiness or cut concurrency; **retain tier**. Increment `runtime_interruptions` separately |
 | Approach sound, checks improving, ran out of turns/budget/time | Resume the same worker after the resume check; **retain tier** (keep counters) |
-| Valid spec & env, strategy right, missed subtle edge case or hard finish | **Depth failure:** step effort up (`medium` → `xhigh` on Opus; `medium` → `high` on Fable) with failure evidence |
-| Wrong mental model, wrong scope, looping, missed invariant | **Conceptual failure:** stop worker, discard poisoned context, send sharper fresh brief naming the dead end, and step model tier up (or consult Fable / pull back to Neon) |
-| Sources disagree or contract behavior is unsettled | Return decision to Neon (or Fable for framing, user for product semantics) |
+| Valid spec & env, strategy right, missed subtle edge case or hard finish | **Depth failure:** step effort up (`medium` → `xhigh` on Opus; `medium` → `high` on Fable; `high` → `xhigh` on Astra) with failure evidence |
+| Wrong mental model, wrong scope, looping, missed invariant | **Conceptual failure:** stop worker, discard poisoned context, send sharper fresh brief naming the dead end, and step model tier up (or consult Fable / pull back to the Lead) |
+| Sources disagree or contract behavior is unsettled | Return decision to the Lead (or Fable for framing, user for product semantics) |
 | Auth, quota, or rate limit | **Halt the affected lane** and report exact blocker; never retry or escalate into the limit |
 
 ## Repair brief
@@ -165,7 +165,7 @@ When review or verification finds problems:
 2. **Choose the smallest adequate closure:** if a reviewer proposes "A or B", pick one and record why — never treat alternatives as cumulative requirements.
 3. **Name the replaced premise:** state explicitly which premise the last attempt got wrong (environment fact, contract reading, data shape, invariant) and what replaces it. Resending the same findings under the same premise reproduces the fault — if no premise changed, move the rung instead.
 4. **For each accepted defect, include:**
-   - Finding ID, affected path, authoritative rule, and Neon's expected result.
+   - Finding ID, affected path, authoritative rule, and the Lead's expected result.
    - Reproduction command and observed failure; require running the failing case against the old code first when executable and keeping it as a regression.
    - Related cases from the behavior table that the fix could affect.
    - What stays unchanged, owned checks, and deferred checks with their owner.
@@ -174,8 +174,8 @@ When review or verification finds problems:
 ## Verification and review brief
 
 - **When to commission cross-family review:** at a coherent milestone when changed risk and uncertainty justify it. Silent-failure domains (persistence, concurrency, security, finality, temporal resolution, live writes) always qualify; diff size is only a breadth signal, never a sole trigger.
-- **When to re-review a repair:** ONLY when the repair introduces material behavior outside reviewed scope, alters a shared invariant, or leaves an accepted finding unresolved. Bounded enumerated fixes close via Neon's diff inspection and targeted contract checks. Never commission a review solely for confirmation or to reset a rejection counter.
-- **Reviewer isolation:** headless Opus (`claude-opus-5-5` `medium`, retry `xhigh`) runs strictly read-only (`Read,Grep,Glob`), and headless Astra (`gpt-6.2-astra` `high`, retry `xhigh`) runs strictly `read-only` with `--ignore-rules`; Neon runs requested reproductions and saves the stamped `<task>.g<gen>.review.md`. Never ask an authoring worker to review its own work.
+- **When to re-review a repair:** ONLY when the repair introduces material behavior outside reviewed scope, alters a shared invariant, or leaves an accepted finding unresolved. Bounded enumerated fixes close via Lead diff inspection and targeted contract checks. Never commission a review solely for confirmation or to reset a rejection counter.
+- **Reviewer isolation:** headless Opus (`claude-opus-5-5` `medium`, retry `xhigh`) runs strictly read-only (`Read,Grep,Glob`), and headless Codex Astra (`gpt-6.2-astra` `high`, retry `xhigh`) runs strictly `read-only` with `--ignore-rules --ignore-user-config`; the Lead runs requested reproductions and saves the stamped `<task>.g<gen>.review.md`. Never ask an authoring worker to review its own work.
 
 ## Task record and resume check
 
@@ -192,7 +192,7 @@ surface: claude-opus | claude-fable | claude-fable-orchestrator | codex-astra | 
 brief_revision: 1
 generation: 1
 brief: /abs/scratch/TASK-ID.g1.brief.txt
-memory_file: /abs/scratch/threads/project--topic.md   # Neon-owned workstream memory (inlined into briefs)
+memory_file: /abs/scratch/threads/project--topic.md   # Lead-owned workstream memory (inlined into briefs)
 handle: agy-task-id-or-subagent-conversation-id
 session_id: claude-session-uuid-or-codex-thread-uuid-or-null
 parent: agy-lead-conversation-id
@@ -216,7 +216,7 @@ Add conditional fields on first relevant event (preserve across replacements; ne
 - `decisions`: append-only 1-line audit log of autonomous contract-consistent decisions taken outside the Needs-You gate (digested at checkpoints, ≤3 per report).
 - `pending_decisions`: active `needs-you` items (`id`, `thread`, `options` ≤3, `recommendation`, `status`) so nothing is dropped across wakes or compaction.
 - `repair_count`: integer (every corrective code batch across revisions, resumes, steers, and model/worker replacements; initial attempt, clean next phase, brief-only fix, and recovery of completed work do not count; a next phase that also fixes failed code DOES count).
-- `rejected_reviews_since_clean`: integer (increment once per completed review round Neon rules requires correction; reset ONLY on a completed zero-findings review round).
+- `rejected_reviews_since_clean`: integer (increment once per completed review round the Lead rules requires correction; reset ONLY on a completed zero-findings review round).
 - `last_review`: report path, reviewed snapshot, accepted finding IDs, rulings (`repair`, `local-fix`, `deferred-to-owner`, `advisory`, `disputed`).
 - `checkpoint_ruling`: user message reference, covered rejection count/snapshot, and decision (when `await_user` resolved).
 - `brief_corrections` / `runtime_interruptions`: tracked separately; neither erases `repair_count` or `rejected_reviews_since_clean`.
@@ -226,13 +226,13 @@ Add conditional fields on first relevant event (preserve across replacements; ne
 1. **Re-read ground truth:** run `manifest.py show <scratchpad>` (or read `manifest.md` / `manifest.json`) and read the current brief — and **after ANY compaction (including every user `/compact`)**, re-read `SKILL.md` and the next-step reference before *any* new design, feature, or dispatch. Never guess repo or backlog filenames after compaction (`glob` or CLI-query them). Reconcile stale state from saved artifacts before dispatching.
 2. **Apply resolved review policy:** if an explicit user/project direction supersedes defaults, follow it while keeping counters intact. Otherwise, under default policy:
    - If `rejected_reviews_since_clean >= 2` (and no recorded user ruling covers this count & snapshot): set `next_action: await_user`, stop before launching another implementation attempt, and report current + reviewed snapshots, accepted + remaining findings, likely cause, and the plain-text `Resume pointers:` block to the user.
-   - If `repair_count >= 3`: stop the loop — Neon intervenes directly, reports the blocker, or materially re-scopes. Renaming a task or swapping workers never resets the cap.
+   - If `repair_count >= 3`: stop the loop — the Lead intervenes directly, reports the blocker, or materially re-scopes. Renaming a task or swapping workers never resets the cap.
 3. **Verify environment & isolation:** confirm prior write process stopped (no active child writes), verify workspace/base/snapshot/readiness, ensure fresh `generation` and non-overlapping artifact paths, and re-pin explicit model/effort/permissions.
 4. **Update manifest before launch:** increment `generation` (and `brief_revision` / `repair_count` if applicable) via `manifest.py upsert`, then dispatch.
 
 ## Report ownership and recovery
 
-- **Headless Claude (both `read-only` and `workspace-write`):** Claude returns its full report in its final response captured in `<task>.g<gen>.events.jsonl`. Neon runs `dispatch_claude.py --parse --write-last` (sandboxed) to extract `<task>.g<gen>.last.md` and saves stamped reviews to `<task>.g<gen>.review.md`. Claude never writes inside `artifact_dir`.
-- **Headless Astra reviewer (`dispatch_astra.py`):** Codex writes `<task>.g<gen>.last.md` via `--output-last-message`. Neon verifies completion (`turn.completed` + non-empty `.last.md`) via `dispatch_astra.py --parse` (sandboxed) and saves stamped reviews to `<task>.g<gen>.review.md`.
-- **Native AGY subagents:** subagents return compact findings via their completion message (or write to an explicitly assigned scratch path when write-enabled); Neon records acceptance and links artifacts in the manifest.
-- **Interrupted/missing-report recovery:** if a worker dies or is stopped without a final report, inspect saved artifacts (`.events.jsonl`, `.stderr`), confirm all writes and child processes stopped, inspect the worktree snapshot, and run acceptance checks. If evidence suffices, Neon writes a recovery report recording source generation, snapshot, interruption cause, verified checks, and remaining gaps — keeping `turn_state: stopped/failed` separate from `acceptance: passed`. Never start another worker turn solely to produce a missing summary, and never let an earlier generation's report stand in for the current run.
+- **Headless Claude (both `read-only` and `workspace-write`):** Claude returns its full report in its final response captured in `<task>.g<gen>.events.jsonl`. The Lead runs `dispatch_claude.py --parse --write-last` (sandboxed) to extract `<task>.g<gen>.last.md` and saves stamped reviews to `<task>.g<gen>.review.md`. Claude never writes inside `artifact_dir`.
+- **Headless Codex reviewer (`dispatch_codex.py`):** Codex writes `<task>.g<gen>.last.md` via `--output-last-message`. The Lead verifies completion (`turn.completed` + non-empty `.last.md`) via `dispatch_codex.py --parse` (sandboxed) and saves stamped reviews to `<task>.g<gen>.review.md`.
+- **Native AGY subagents:** subagents return compact findings via their completion message (or write to an explicitly assigned scratch path when write-enabled); the Lead records acceptance and links artifacts in the manifest.
+- **Interrupted/missing-report recovery:** if a worker dies or is stopped without a final report, inspect saved artifacts (`.events.jsonl`, `.stderr`), confirm all writes and child processes stopped, inspect the worktree snapshot, and run acceptance checks. If evidence suffices, the Lead writes a recovery report recording source generation, snapshot, interruption cause, verified checks, and remaining gaps — keeping `turn_state: stopped/failed` separate from `acceptance: passed`. Never start another worker turn solely to produce a missing summary, and never let an earlier generation's report stand in for the current run.

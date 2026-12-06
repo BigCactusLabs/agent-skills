@@ -156,10 +156,10 @@ def linked_worktree_info(workspace):
 
 def cooldown_file_path():
     """Return path to the shared cross-session Claude 429 cooldown marker."""
-    override = os.environ.get("NEON_ORCH_COOLDOWN_FILE")
+    override = os.environ.get("GRAVITY_ORCH_COOLDOWN_FILE")
     if override:
         return Path(override).expanduser().resolve()
-    return Path(tempfile.gettempdir()).resolve() / "neon-orch-claude-cooldown.json"
+    return Path(tempfile.gettempdir()).resolve() / "gravity-orch-claude-cooldown.json"
 
 
 def read_active_cooldown(now=None):
@@ -235,7 +235,7 @@ def pid_alive(pid):
 
 
 def cleanup_dispatch_temps(dispatch_path):
-    """Remove per-generation neon-orch/neon-cache temp dirs recorded in a finished dispatch.json."""
+    """Remove per-generation gravity-orch/gravity-cache temp dirs recorded in a finished dispatch.json."""
     dpath = Path(dispatch_path).resolve()
     if not dpath.is_file():
         return {"dispatch": str(dpath), "cleaned": [], "skipped": [f"missing: {dpath}"]}
@@ -252,12 +252,12 @@ def cleanup_dispatch_temps(dispatch_path):
 
     cleaned = []
     skipped = []
-    for key, prefix in (("tmpdir", "neon-orch-"), ("cache_root", "neon-cache-")):
+    for key, prefixes in (("tmpdir", ("gravity-orch-", "neon-orch-")), ("cache_root", ("gravity-cache-", "neon-cache-"))):
         raw = doc.get(key)
         if not isinstance(raw, str) or not raw:
             continue
         target = Path(raw).resolve()
-        if not target.name.startswith(prefix):
+        if not target.name.startswith(prefixes):
             skipped.append(f"refused non-prefixed {key}: {target}")
             continue
         if any((p / ".git").exists() for p in (target, *target.parents)):
@@ -368,7 +368,7 @@ def find_claude_binary():
     found = shutil.which("claude")
     if found:
         return found
-    if not os.environ.get("NEON_ORCH_NO_FALLBACK_CLAUDE"):
+    if not os.environ.get("GRAVITY_ORCH_NO_FALLBACK_CLAUDE"):
         fallback = Path.home() / ".local" / "bin" / "claude"
         if fallback.is_file() and os.access(fallback, os.X_OK):
             return str(fallback)
@@ -1001,7 +1001,7 @@ def parse_events_file(events_path, write_last=False, overwrite_last=False, clean
 
 
 def cmd_dispatch(record_path, ignore_cooldown=False):
-    if not ignore_cooldown and not os.environ.get("NEON_ORCH_IGNORE_COOLDOWN"):
+    if not ignore_cooldown and not os.environ.get("GRAVITY_ORCH_IGNORE_COOLDOWN"):
         active = read_active_cooldown()
         if active is not None:
             raise ValueError(
@@ -1037,9 +1037,9 @@ def cmd_dispatch(record_path, ignore_cooldown=False):
     with open(paths["dispatch"], "x", encoding="utf-8") as output:
         try:
             if sandbox_config is not None:
-                prefix = f"neon-orch-{record['task']}.g{record['generation']}."
+                prefix = f"gravity-orch-{record['task']}.g{record['generation']}."
                 tmpdir = tempfile.mkdtemp(prefix=prefix, dir=temp_root)
-                cache_root = tempfile.mkdtemp(prefix=f"neon-cache-{record['task']}.g{record['generation']}.", dir=temp_root)
+                cache_root = tempfile.mkdtemp(prefix=f"gravity-cache-{record['task']}.g{record['generation']}.", dir=temp_root)
                 for env_key, sub in WORKER_CACHES.items():
                     sub_path = str(Path(cache_root) / sub)
                     worker_env[env_key] = sub_path
@@ -1047,9 +1047,9 @@ def cmd_dispatch(record_path, ignore_cooldown=False):
                 child_env.update(worker_env)
                 child_env["TMPDIR"] = tmpdir
                 # Claude Code's Seatbelt Bash wrapper overrides TMPDIR to /tmp/claude-*; expose the
-                # --add-dir path under NEON_SCRATCH_DIR so Write/Read/Edit and Bash share one path.
-                worker_env["NEON_SCRATCH_DIR"] = tmpdir
-                child_env["NEON_SCRATCH_DIR"] = tmpdir
+                # --add-dir path under GRAVITY_SCRATCH_DIR so Write/Read/Edit and Bash share one path.
+                worker_env["GRAVITY_SCRATCH_DIR"] = tmpdir
+                child_env["GRAVITY_SCRATCH_DIR"] = tmpdir
                 # Mount private per-gen scratch dir via --add-dir so --restricted allows Write/Read there.
                 argv += ["--add-dir", str(tmpdir)]
                 settings_doc = build_sandbox_settings(workspace, tmpdir, cache_root, sandbox_config)

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Checks on neon-orchestrator docs: frontmatter, size budget, local links, and heading anchors."""
+"""Checks on gravity-orchestrator docs: frontmatter, size budget, local links, anchors, and path hygiene."""
 
 from pathlib import Path
 import re
@@ -22,12 +22,19 @@ class SkillDocsTests(unittest.TestCase):
         text = self.docs[ROOT / "SKILL.md"]
         self.assertTrue(text.startswith("---\n"))
         frontmatter = text.removeprefix("---\n").split("\n---\n", 1)[0]
-        self.assertIn("name: neon-orchestrator", frontmatter)
+        self.assertIn("name: gravity-orchestrator", frontmatter)
         self.assertIn("description:", frontmatter)
 
     def test_skill_md_stays_compact(self):
         text = self.docs[ROOT / "SKILL.md"]
         self.assertLess(len(text), 20000, f"SKILL.md is {len(text)} chars (budget <20,000)")
+
+    def test_no_hardcoded_user_home_paths(self):
+        leaks = []
+        for path, text in self.docs.items():
+            for match in re.finditer(r"/(?:Users|home)/[^/\s\"'`]+", text):
+                leaks.append(f"{path.relative_to(ROOT)}: {match.group(0)}")
+        self.assertEqual(leaks, [])
 
     def test_local_links_and_anchors_resolve(self):
         anchors = {
