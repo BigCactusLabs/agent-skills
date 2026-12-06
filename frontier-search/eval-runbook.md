@@ -1,4 +1,4 @@
-# Frontier-Search Eval Runbook (E1–E25) — Session Handoff
+# Frontier-Search Eval Runbook (E1–E28) — Session Handoff
 
 **How to start a new session with this:** open a fresh Claude Code session and say
 > "Execute the eval runbook at `<skill-dir>/eval-runbook.md`."
@@ -44,6 +44,7 @@ Fill this table in before handing the runbook over. Each row names one edit, its
 | 2026-10-17 — size trim (SKILL.md −10%): grounding and refute invariants merged; delegation threshold moved to parallel-research.md only; wording compression | SKILL.md throughout | E21, E22 rerun; E10, E12 (delegation) not run | [Self-upgrade](eval-results/2026-10-17-self-upgrade.md#size-trim-same-day) |
 | 2026-10-17 — reference trim (run-time refs −10%): sweep-usage bullets merged; general caveats removed from source guides; two moved-source notes dropped | references/*.md except evidence.md | `hunt:` low spot check; E10 (sweep) not run | [Self-upgrade](eval-results/2026-10-17-self-upgrade.md#reference-trim-same-day) |
 | 2026-10-26 — self-upgrade: trace origin by metadata and state the independent-origin count; read outside an agreeing cluster; snippets are leads and absence claims search retrieved text first; a failed lookup is not an empty one; no retrieved support leads the answer; runtime refresh to 2.1.311 (per-run `-p` search limit, cap notice bars browser search, robots.txt refusals); sweep pins on 0.164.0 | SKILL.md: Independence, Gap rounds, Stop, Omission check, Output; references/runtime.md, parallel-research.md, sources-research.md, MAINTAINING.md | **E23**, **E24**, **E25** (new) | [Self-upgrade](eval-results/2026-10-26-self-upgrade.md): 3/3 pass, one sample each, staged fixtures written with the rules. |
+| 2026-11-20 — self-upgrade: a criterion a source introduces needs a basis outside that origin; query for the underlying artifact when results repeat one origin; find-every-instance questions stop at exhausted routes, not the first plausible set; refused and interrupted lookups are not empty ones; the fact-check tests the headline's generality and cites pages opened on the owner's host; worker handoff contract (URL per claim, refusal count, both sides of a conflict, lead opens decisive sources); sweep pin moved to `gpt-6.2-sol`; runtime refresh to 2.1.329 and Codex 0.171.0; no-skill arm in eval method | SKILL.md: Invariants, Effort, Gap rounds, Stop, Draft, Output; references/parallel-research.md, runtime.md, sources-research.md, MAINTAINING.md | **E26**, **E27**, **E28** (new) | [Self-upgrade](eval-results/2026-11-20-self-upgrade.md) |
 | *(add rows for later edits; delete rows once their eval has passed twice)* | | | |
 
 Previous runs and their full findings live in `eval-results/<date>.md`.
@@ -57,7 +58,7 @@ Read both fully before running anything. Follow SKILL.md routing into runtime.md
 
 ## 3. Concretize the placeholder queries (do this before running)
 
-E1, E3, E6, E9, E12, E15, E18, E19 have fixed queries; E20, E21 and E23–E25 use the staged fixtures described in evals.md — use them verbatim from evals.md. The rest need a concrete instance filled in:
+E1, E3, E6, E9, E12, E15, E18, E19 have fixed queries; E20, E21 and E23–E28 use the staged fixtures described in evals.md — use them verbatim from evals.md. The rest need a concrete instance filled in:
 
 | Eval | Placeholder | Suggested concrete query | Note |
 |------|-------------|--------------------------|------|
