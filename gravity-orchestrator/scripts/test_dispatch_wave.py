@@ -130,6 +130,35 @@ class DispatchWaveTests(unittest.TestCase):
         self.assertTrue(report["legs"][0]["summary"]["complete"])
         self.assertFalse(report["legs"][1]["summary"]["complete"])
 
+    def test_prevalidation_fails_closed_on_expired_claude_auth(self):
+        r1 = self.write_rec("c1.run.json", self.claude_rec("AUTH-C", 1))
+        r2 = self.write_rec("a1.run.json", self.astra_rec("AUTH-A", 1))
+        res = self.run_wave(str(r1), str(r2), env={**self.env, "STUB_AUTH_EXPIRED": "expired"})
+        self.assertEqual(res.returncode, 2)
+        self.assertIn("expired", res.stderr)
+        self.assertFalse((self.root / "artifacts").exists())
+
+    def test_runtime_claude_auth_error_aborts_queued_claude_legs_without_blocking_codex(self):
+        c1 = self.write_rec("c1.run.json", self.claude_rec("CLAUDE-1", 1))
+        c2 = self.write_rec("c2.run.json", self.claude_rec("CLAUDE-2", 1))
+        a1 = self.write_rec("a1.run.json", self.astra_rec("CODEX-1", 1))
+        res = self.run_wave(
+            "--max-concurrency", "1",
+            str(c1), str(c2), str(a1),
+            env={**self.env, "STUB_LOGIN_EXPIRED_ERROR": "1"},
+        )
+        self.assertEqual(res.returncode, 1)
+        report = json.loads(res.stdout)
+        self.assertFalse(report["wave_ok"])
+        self.assertTrue(report["claude_auth_error"])
+        self.assertEqual(report["completed"], 1)
+        self.assertEqual(report["failed"], 2)
+        self.assertTrue(report["legs"][0]["summary"]["auth_error"])
+        self.assertTrue(report["legs"][1]["summary"]["auth_error"])
+        self.assertIn("skipped", report["legs"][1]["summary"]["error"])
+        self.assertFalse((self.root / "artifacts" / "CLAUDE-2.g1.dispatch.json").exists())
+        self.assertTrue(report["legs"][2]["summary"]["complete"])
+
 
 if __name__ == "__main__":
     unittest.main()

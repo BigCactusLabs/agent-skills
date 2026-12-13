@@ -43,7 +43,10 @@ elif mode == "failed":
     sys.exit(1)
 else:
     last_path.write_text("No blocking findings.\\nDONE\\n", encoding="utf-8")
-    print(json.dumps({"type": "item.completed", "item": {"type": "command_execution", "exit_code": 0}}))
+    print(json.dumps({"type": "item.completed", "item": {"type": "command_execution", "command": "/bin/zsh -lc 'git status'", "exit_code": 0}}))
+    if os.environ.get("STUB_COMMAND_EVENTS"):
+        for item in json.loads(os.environ["STUB_COMMAND_EVENTS"]):
+            print(json.dumps({"type": "item.completed", "item": {"type": "command_execution", **item}}))
     if os.environ.get("STUB_WEB_SEARCHES"):
         for idx in range(int(os.environ["STUB_WEB_SEARCHES"])):
             print(json.dumps({"type": "item.completed", "item": {"type": "web_search", "id": f"ws_{idx}"}}))
@@ -179,13 +182,16 @@ class DispatchAstraTests(unittest.TestCase):
         self.assertEqual(self.run_record().returncode, 0)
         gen1 = self.artifact("last.md", 1).read_bytes()
         for gen, action in ((2, "resume"), (3, "fork")):
-            res = self.run_record({
+            rec = {
                 **self.record,
                 "generation": gen,
                 "action": action,
                 "thread_id": THREAD_ID,
                 "effort": "xhigh",
-            })
+            }
+            if gen >= 3:
+                rec["allow_extra_review_round"] = True
+            res = self.run_record(rec)
             self.assertEqual(res.returncode, 0, res.stderr)
             argv = self.probe(gen)["argv"]
             self.assertEqual(argv[:3], ["exec", action, "--ignore-rules"])
@@ -268,7 +274,7 @@ class DispatchAstraTests(unittest.TestCase):
         self.assertIn("turn.completed", d2["error"])
 
         # 3) Failed turn -> complete: False, exit 1
-        r3 = self.run_record({**self.record, "generation": 3}, env={**self.env, "STUB_MODE": "failed"})
+        r3 = self.run_record({**self.record, "generation": 3, "allow_extra_review_round": True}, env={**self.env, "STUB_MODE": "failed"})
         self.assertEqual(r3.returncode, 1)
         p3 = self.run_cmd([sys.executable, str(SCRIPT), "--parse", str(self.artifact("events.jsonl", 3))])
         self.assertEqual(p3.returncode, 1)
@@ -336,6 +342,58 @@ class DispatchAstraTests(unittest.TestCase):
         res3 = self.run_cmd([sys.executable, str(SCRIPT), str(run_path)])
         self.assertEqual(res3.returncode, 2)
         self.assertIn("run.json", res3.stderr)
+
+    def test_review_round_cap_requires_override(self):
+        # g3 review refused without allow_extra_review_round
+        res = self.run_record({**self.record, "generation": 3})
+        self.assertEqual(res.returncode, 2)
+        self.assertIn("review round cap", res.stderr)
+        self.assertFalse((self.root / "artifacts").exists())
+
+        # g3 review succeeds with allow_extra_review_round: true
+        ok = self.run_record({**self.record, "generation": 3, "allow_extra_review_round": True})
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+
+        # allow_extra_review_round rejected on g2 or non-review purposes
+        bad_g2 = self.run_record({**self.record, "generation": 2, "allow_extra_review_round": True})
+        self.assertEqual(bad_g2.returncode, 2)
+        self.assertIn("generation >= 3", bad_g2.stderr)
+
+        sweep_g3 = {
+            **self.record,
+            "task": "SWEEP-CAP",
+            "generation": 3,
+            "purpose": "frontier-sweep",
+            "model": "gpt-6.2-sol",
+            "web_search": "live",
+        }
+        self.assertEqual(self.run_record(sweep_g3).returncode, 0)
+        bad_sweep = self.run_record({**sweep_g3, "generation": 4, "allow_extra_review_round": True})
+        self.assertEqual(bad_sweep.returncode, 2)
+        self.assertIn("purpose is 'review'", bad_sweep.stderr)
+
+    def test_parse_separates_search_misses_from_command_failures(self):
+        cmds = [
+            # Benign exit-1 search/diff misses (6)
+            {"command": '/bin/zsh -lc "rg -n foo src/"', "exit_code": 1, "aggregated_output": ""},
+            {"command": '/bin/zsh -lc "grep -rn bar docs/"', "exit_code": 1, "aggregated_output": ""},
+            {"command": '/bin/zsh -lc "git grep baz"', "exit_code": 1, "aggregated_output": ""},
+            {"command": '/bin/zsh -lc "diff a.txt b.txt"', "exit_code": 1, "aggregated_output": "1c1\n< a\n---\n> b\n"},
+            {"command": '/bin/zsh -lc "nl -ba a.py | sed -n 1,5p; rg -n missing a.py"', "exit_code": 1, "aggregated_output": "1\tx\n"},
+            {"command": '/bin/zsh -lc "rg -n foo src/ | head -20 && rg -n missing src/ && true"', "exit_code": 1, "aggregated_output": "match\n"},
+            # Real command failures (4)
+            {"command": "/bin/zsh -lc 'gh issue view 345 -R org/repo'", "exit_code": 1, "aggregated_output": "error connecting"},
+            {"command": '/bin/zsh -lc ".venv/bin/python -m pytest -q"', "exit_code": 1, "aggregated_output": "1 failed"},
+            {"command": '/bin/zsh -lc "rg -n foo /nonexistent"', "exit_code": 2, "aggregated_output": "No such file"},
+            {"command": '/bin/zsh -lc "rg -n foo /root/secret"', "exit_code": 1, "aggregated_output": "Permission denied"},
+        ]
+        res = self.run_record(env={**self.env, "STUB_COMMAND_EVENTS": json.dumps(cmds)})
+        self.assertEqual(res.returncode, 0, res.stderr)
+        parsed = self.run_cmd([sys.executable, str(SCRIPT), "--parse", str(self.artifact("events.jsonl", 1))])
+        self.assertEqual(parsed.returncode, 0, parsed.stderr)
+        data = json.loads(parsed.stdout)
+        self.assertEqual(data["search_misses"], 6)
+        self.assertEqual(data["command_failures"], 4)
 
 
 if __name__ == "__main__":

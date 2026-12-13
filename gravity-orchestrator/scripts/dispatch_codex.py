@@ -22,6 +22,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import shutil
 import sys
 
@@ -31,8 +32,9 @@ REQUIRED = {
     "artifact_dir", "model", "effort", "permission_mode",
 }
 OPTIONAL = {
-    "thread_id", "user_approved_max", "web_search", "output_schema",
-    "skip_git_repo_check", "ignore_user_config", "images", "purpose",
+    "thread_id", "user_approved_max", "allow_extra_review_round",
+    "web_search", "output_schema", "skip_git_repo_check",
+    "ignore_user_config", "images", "purpose",
 }
 
 EFFORTS = ("high", "xhigh", "max")
@@ -170,6 +172,18 @@ def prepare(record, record_path=None):
     ):
         raise ValueError(f"brief points to a run.json record instead of a brief file: {brief}")
 
+    allow_extra_review_round = validate_bool(record, "allow_extra_review_round", False)
+    if purpose == "review":
+        if record["generation"] >= 3 and not allow_extra_review_round:
+            raise ValueError(
+                "review round cap reached (generation >= 3): ground remaining fixes in reproducible "
+                "tests/Lead diff inspection, or set allow_extra_review_round: true after an explicit user ruling"
+            )
+        if record["generation"] < 3 and allow_extra_review_round:
+            raise ValueError("allow_extra_review_round applies only when generation >= 3")
+    elif allow_extra_review_round:
+        raise ValueError("allow_extra_review_round applies only when purpose is 'review'")
+
     images = []
     if "images" in record:
         raw_images = record["images"]
@@ -229,6 +243,132 @@ def prepare(record, record_path=None):
     return workspace, brief, artifacts, paths, argv
 
 
+SEARCH_MISS_BINS = frozenset({"rg", "grep", "egrep", "fgrep", "diff"})
+ENV_ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+HARD_SHELL_ERRORS = (
+    "command not found",
+    "operation not permitted",
+    "permission denied",
+    "no such file or directory",
+)
+
+
+def _strip_shell_wrapper(command):
+    """Unwrap `/bin/zsh -lc '...'` / `/bin/bash -lc '...'` / `sh -c '...'` wrappers."""
+    try:
+        tokens = shlex.split(command)
+    except ValueError:
+        return command
+    if len(tokens) >= 3 and Path(tokens[0]).name in ("sh", "bash", "zsh", "dash"):
+        if tokens[1] in ("-c", "-lc", "-cl"):
+            return tokens[2]
+        if tokens[1] in ("-l", "--login") and len(tokens) >= 4 and tokens[2] == "-c":
+            return tokens[3]
+    return command
+
+
+def _split_shell_segments(cmd):
+    """Split a shell command string on unquoted `;`, `&&`, `||`, `|`, and newlines."""
+    segments = []
+    cur = []
+    in_single = False
+    in_double = False
+    escape = False
+    i = 0
+    n = len(cmd)
+    while i < n:
+        ch = cmd[i]
+        if escape:
+            cur.append(ch)
+            escape = False
+            i += 1
+            continue
+        if ch == "\\" and not in_single:
+            cur.append(ch)
+            escape = True
+            i += 1
+            continue
+        if ch == "'" and not in_double:
+            in_single = not in_single
+            cur.append(ch)
+            i += 1
+            continue
+        if ch == '"' and not in_single:
+            in_double = not in_double
+            cur.append(ch)
+            i += 1
+            continue
+        if not in_single and not in_double:
+            if ch in (";", "\n"):
+                seg = "".join(cur).strip()
+                if seg:
+                    segments.append(seg)
+                cur = []
+                i += 1
+                continue
+            if cmd[i : i + 2] in ("&&", "||"):
+                seg = "".join(cur).strip()
+                if seg:
+                    segments.append(seg)
+                cur = []
+                i += 2
+                continue
+            if ch == "|":
+                seg = "".join(cur).strip()
+                if seg:
+                    segments.append(seg)
+                cur = []
+                i += 1
+                continue
+        cur.append(ch)
+        i += 1
+    seg = "".join(cur).strip()
+    if seg:
+        segments.append(seg)
+    return segments
+
+
+def _segment_executable(segment):
+    """Return (bin_name, next_arg) for a shell command segment, skipping env assignments."""
+    try:
+        tokens = shlex.split(segment)
+    except ValueError:
+        tokens = segment.split()
+    idx = 0
+    while idx < len(tokens) and ENV_ASSIGN_RE.match(tokens[idx]):
+        idx += 1
+    if idx >= len(tokens):
+        return "", ""
+    exe = Path(tokens[idx]).name
+    nxt = tokens[idx + 1] if idx + 1 < len(tokens) else ""
+    return exe, nxt
+
+
+def is_benign_search_miss(command, exit_code, aggregated_output=""):
+    """True when exit_code == 1 is a standard no-match / diff-found exit from rg/grep/diff."""
+    if exit_code != 1 or not isinstance(command, str) or not command.strip():
+        return False
+    out_lower = (aggregated_output or "").lower()
+    # Keep real shell/permission errors as command_failures even if rg/grep was the target command.
+    if len(out_lower) < 400 and any(err in out_lower for err in HARD_SHELL_ERRORS):
+        return False
+    inner = _strip_shell_wrapper(command.strip())
+    segments = _split_shell_segments(inner)
+    if not segments:
+        return False
+    exe, nxt = _segment_executable(segments[-1])
+    if exe in SEARCH_MISS_BINS:
+        return True
+    if exe == "git" and nxt in ("grep", "diff"):
+        return True
+    # Also handle `rg ... | head -N` / `tail -N` or `... && rg ... && true` (where `true` cannot exit 1).
+    if exe in ("head", "tail", "true", ":") and len(segments) >= 2:
+        prev_exe, prev_nxt = _segment_executable(segments[-2])
+        if prev_exe in SEARCH_MISS_BINS or (prev_exe == "git" and prev_nxt in ("grep", "diff")):
+            return True
+    return False
+
+
 def extract_status_line(text):
     if not text:
         return None
@@ -262,6 +402,7 @@ def parse_events_file(events_path):
     parse_errors = 0
     total_lines = 0
     command_failures = 0
+    search_misses = 0
     web_search_count = 0
 
     for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
@@ -298,7 +439,14 @@ def parse_events_file(events_path):
                 if itype == "command_execution":
                     rc = item.get("exit_code")
                     if isinstance(rc, int) and rc != 0:
-                        command_failures += 1
+                        if is_benign_search_miss(
+                            item.get("command", ""),
+                            rc,
+                            item.get("aggregated_output", ""),
+                        ):
+                            search_misses += 1
+                        else:
+                            command_failures += 1
                 elif itype == "web_search":
                     web_search_count += 1
 
@@ -323,6 +471,7 @@ def parse_events_file(events_path):
         "complete": complete,
         "status_line": status_line,
         "command_failures": command_failures,
+        "search_misses": search_misses,
         "web_search_count": web_search_count,
         "usage": usage,
         "errors": errors,

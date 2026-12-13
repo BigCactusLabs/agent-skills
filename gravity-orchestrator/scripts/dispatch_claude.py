@@ -31,6 +31,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -41,10 +42,11 @@ REQUIRED = {
     "artifact_dir", "model", "effort", "permission_mode",
 }
 OPTIONAL = {
-    "session_id", "user_approved_max", "write_mode", "allow_bash",
-    "allow_git_commit", "allow_local_binding", "allowed_domains", "deny_read",
-    "additional_dirs", "json_schema", "max_budget_usd", "require_worktree",
-    "allow_subagents", "subagent_model", "forward_subagent_text", "session_name",
+    "session_id", "user_approved_max", "allow_extra_review_round",
+    "write_mode", "allow_bash", "allow_git_commit", "allow_local_binding",
+    "allowed_domains", "deny_read", "additional_dirs", "json_schema",
+    "max_budget_usd", "require_worktree", "allow_subagents",
+    "subagent_model", "forward_subagent_text", "session_name",
 }
 
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
@@ -363,6 +365,79 @@ def check_worktree(top, ignore_build_checkouts=False):
     return sorted(problems, key=lambda reason: not reason.startswith("tampered:"))
 
 
+AUTH_ERROR_PHRASES = (
+    "failed to authenticate",
+    "oauth session expired",
+    "invalid authentication credentials",
+    "authentication_error",
+    "not logged in",
+    "please run /login",
+)
+
+
+def parse_iso_epoch(raw):
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    text = raw.strip()
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        dt = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.timestamp()
+
+
+def check_claude_auth(executable=None, now=None):
+    """Best-effort local OAuth/login check via `claude auth status --json` (~60ms, no network).
+
+    Returns (True, None) when authenticated or when the binary does not expose `auth status` JSON.
+    Returns (False, reason) when explicitly logged out or when `loginExpiresAt` is in the past.
+    """
+    if os.environ.get("GRAVITY_ORCH_SKIP_AUTH_CHECK"):
+        return True, None
+    exe = executable or find_claude_binary()
+    try:
+        proc = subprocess.run(
+            [exe, "auth", "status", "--json"],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return True, None
+
+    stdout = (proc.stdout or "").strip()
+    stderr = (proc.stderr or "").strip()
+    data = None
+    if stdout:
+        try:
+            parsed = json.loads(stdout)
+            if isinstance(parsed, dict):
+                data = parsed
+        except json.JSONDecodeError:
+            data = None
+
+    if data is not None and "loggedIn" in data:
+        if data.get("loggedIn") is False:
+            return False, "Claude CLI is not logged in (`claude auth status`: loggedIn=false); run `claude auth login`"
+        expires_at = data.get("loginExpiresAt")
+        expires_epoch = parse_iso_epoch(expires_at)
+        now_ts = time.time() if now is None else now
+        if expires_epoch is not None and expires_epoch <= now_ts:
+            return False, f"Claude OAuth login expired at {expires_at}; run `claude auth login`"
+        return True, None
+
+    combined = f"{stdout}\n{stderr}".lower()
+    if proc.returncode != 0 and any(phrase in combined for phrase in AUTH_ERROR_PHRASES):
+        detail = (stderr or stdout)[:200]
+        return False, f"Claude auth check failed ({detail}); run `claude auth login`"
+    return True, None
+
+
 def find_claude_binary():
     """Locate the claude binary on PATH, falling back to ~/.local/bin/claude."""
     found = shutil.which("claude")
@@ -444,6 +519,19 @@ def prepare(record, record_path=None):
         present = [k for k in write_only_keys if k in record]
         if present:
             raise ValueError(f"fields only apply to workspace-write: {', '.join(present)}")
+    elif "allow_extra_review_round" in record:
+        raise ValueError("allow_extra_review_round applies only to read-only review/audit legs")
+
+    allow_extra_review_round = validate_bool(record, "allow_extra_review_round", False)
+    if perm_mode == "read-only":
+        if record["generation"] >= 3 and not allow_extra_review_round:
+            raise ValueError(
+                "read-only review/audit round cap reached (generation >= 3): ground remaining fixes "
+                "in reproducible tests/Lead diff inspection, or set allow_extra_review_round: true "
+                "after an explicit user ruling"
+            )
+        if record["generation"] < 3 and allow_extra_review_round:
+            raise ValueError("allow_extra_review_round applies only when generation >= 3")
 
     allow_subagents = validate_bool(record, "allow_subagents", False)
     subagent_model = record.get("subagent_model")
@@ -709,6 +797,7 @@ def parse_events_file(events_path, write_last=False, overwrite_last=False, clean
     rate_limit_rejected = False
     rate_limit_resets_at_epoch = None
     five_hour_utilization = None
+    auth_error_event = False
 
     for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
         line = raw.strip()
@@ -752,6 +841,11 @@ def parse_events_file(events_path, write_last=False, overwrite_last=False, clean
                     if isinstance(tstatus, str) and tstatus != "completed":
                         subagent_failed_count += 1
         elif etype == "assistant":
+            if event.get("error") == "authentication_failed":
+                auth_error_event = True
+            api_params = event.get("api_error_params")
+            if isinstance(api_params, dict) and api_params.get("login_expired") is True:
+                auth_error_event = True
             msg = event.get("message")
             content = msg.get("content") if isinstance(msg, dict) else None
             if isinstance(content, list):
@@ -825,11 +919,18 @@ def parse_events_file(events_path, write_last=False, overwrite_last=False, clean
         result_text = last_nonempty_success_result["result"]
 
     api_error_status = result_event.get("api_error_status") if result_event else None
+    result_text_lower = result_text.lower()
     rate_limited = bool(
         rate_limit_rejected
         or api_error_status == 429
         or (is_error and result_event and result_event.get("api_error_type") == "rate_limit_error")
-        or (is_error and ("5-hour limit" in result_text.lower() or "rate limit" in result_text.lower()))
+        or (is_error and ("5-hour limit" in result_text_lower or "rate limit" in result_text_lower))
+    )
+    auth_error = bool(
+        auth_error_event
+        or api_error_status in (401, 403)
+        or (is_error and result_event and result_event.get("api_error_type") == "authentication_error")
+        or (is_error and any(phrase in result_text_lower for phrase in AUTH_ERROR_PHRASES))
     )
     rate_limit_resets_at = (
         datetime.fromtimestamp(rate_limit_resets_at_epoch, timezone.utc).isoformat()
@@ -915,7 +1016,12 @@ def parse_events_file(events_path, write_last=False, overwrite_last=False, clean
             req_bash = req.get("allow_bash", True) if isinstance(req, dict) else False
             if req_perm == "workspace-write" and req_bash and (init_event.get("sandbox_enabled") if init_event else None) is not True:
                 audit_issues.append("expected observed_sandbox_enabled=true on workspace-write+Bash leg")
+            if auth_error:
+                audit_issues.append("authentication failed (OAuth/session expired — run `claude auth login`)")
             audit_ok = bool(complete and not audit_issues)
+    elif auth_error:
+        audit_issues.append("authentication failed (OAuth/session expired — run `claude auth login`)")
+        audit_ok = False
 
     cooldown_written = None
     if rate_limited and isinstance(rate_limit_resets_at_epoch, (int, float)):
@@ -977,6 +1083,8 @@ def parse_events_file(events_path, write_last=False, overwrite_last=False, clean
             summary["rate_limit_resets_at"] = rate_limit_resets_at
         if cooldown_written is not None:
             summary["cooldown_file"] = cooldown_written
+    if auth_error:
+        summary["auth_error"] = True
     if five_hour_utilization is not None:
         summary["five_hour_utilization"] = five_hour_utilization
     if cleaned_temps is not None:
@@ -1012,6 +1120,9 @@ def cmd_dispatch(record_path, ignore_cooldown=False):
     record = json.loads(Path(record_path).read_text(encoding="utf-8"))
     workspace, brief, artifacts, paths, argv, sandbox_config, subagent_model = prepare(record, record_path=record_path)
     executable = find_claude_binary()
+    auth_ok, auth_err = check_claude_auth(executable)
+    if not auth_ok:
+        raise ValueError(auth_err)
     artifacts.mkdir(parents=True, exist_ok=True)
 
     tmpdir = None

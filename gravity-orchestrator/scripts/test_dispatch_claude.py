@@ -26,6 +26,16 @@ FAKE_CLAUDE = '''#!/usr/bin/env python3
 import json, os, sys
 
 args = sys.argv[1:]
+if len(args) >= 2 and args[0] == "auth" and args[1] == "status":
+    mode = os.environ.get("STUB_AUTH_EXPIRED", "")
+    if mode == "logged_out":
+        print(json.dumps({"loggedIn": False}))
+    elif mode == "expired":
+        print(json.dumps({"loggedIn": True, "loginExpiresAt": "2020-01-01T00:00:00.000Z"}))
+    else:
+        print(json.dumps({"loggedIn": True, "loginExpiresAt": "2099-01-01T00:00:00.000Z"}))
+    sys.exit(0)
+
 prompt = sys.stdin.read()
 
 model = args[args.index("--model") + 1] if "--model" in args else "unknown"
@@ -99,6 +109,32 @@ if os.environ.get("STUB_RATE_LIMIT") == "1":
         "result": "You've hit your 5-hour limit · resets 2:40pm (America/New_York)",
         "num_turns": 1,
         "duration_ms": 350,
+        "total_cost_usd": 0,
+        "permission_denials": [],
+        "modelUsage": {},
+    }))
+    sys.exit(1)
+if os.environ.get("STUB_LOGIN_EXPIRED_ERROR") == "1":
+    print(json.dumps({
+        "type": "assistant",
+        "message": {
+            "model": "<synthetic>",
+            "role": "assistant",
+            "content": [{"type": "text", "text": "Failed to authenticate: OAuth session expired and could not be refreshed"}],
+        },
+        "error": "authentication_failed",
+        "is_api_error_message": True,
+        "api_error_params": {"login_expired": True},
+    }))
+    print(json.dumps({
+        "type": "result",
+        "subtype": "success",
+        "is_error": True,
+        "api_error_status": None,
+        "session_id": "12345678-1234-1234-1234-123456789abc",
+        "result": "Failed to authenticate: OAuth session expired and could not be refreshed",
+        "num_turns": 1,
+        "duration_ms": 300,
         "total_cost_usd": 0,
         "permission_denials": [],
         "modelUsage": {},
@@ -505,6 +541,7 @@ class DispatchClaudeTests(unittest.TestCase):
             "generation": 3,
             "action": "fork",
             "session_id": SESSION_ID,
+            "allow_extra_review_round": True,
         })
         self.assertEqual(res3.returncode, 0, res3.stderr)
         argv3 = self.probe(3)["argv"]
@@ -603,7 +640,7 @@ class DispatchClaudeTests(unittest.TestCase):
         self.assertFalse(self.artifact("last.md", 2).exists())
 
         # 3) Permission denial surfaced
-        res_den = self.run_record({**self.record, "generation": 3}, env={**self.env, "STUB_DENIAL": "1"})
+        res_den = self.run_record({**self.record, "generation": 3, "allow_extra_review_round": True}, env={**self.env, "STUB_DENIAL": "1"})
         self.assertEqual(res_den.returncode, 0)
         parse3 = self.run_cmd([sys.executable, str(SCRIPT), "--parse", str(self.artifact("events.jsonl", 3))])
         self.assertEqual(parse3.returncode, 0)
@@ -761,7 +798,7 @@ class DispatchClaudeTests(unittest.TestCase):
 
         # 4) Mechanical --parse audit fails on unexpected billed model or mismatched subagent task counts
         res_bad_model = self.run_record(
-            {**ro_orch, "generation": 4},
+            {**ro_orch, "generation": 4, "allow_extra_review_round": True},
             env={**self.env, "STUB_UNEXPECTED_MODEL": "claude-haiku-5-5"},
         )
         self.assertEqual(res_bad_model.returncode, 0)
@@ -773,7 +810,7 @@ class DispatchClaudeTests(unittest.TestCase):
         self.assertEqual(d_bad_model["unexpected_models"], ["claude-haiku-5-5"])
 
         res_mismatch = self.run_record(
-            {**ro_orch, "generation": 5},
+            {**ro_orch, "generation": 5, "allow_extra_review_round": True},
             env={**self.env, "STUB_SUBAGENT_EVENTS": "mismatch"},
         )
         self.assertEqual(res_mismatch.returncode, 0)
@@ -785,7 +822,7 @@ class DispatchClaudeTests(unittest.TestCase):
 
         # 5) Depth > 1 and failed subagent task fail mechanical audit
         res_depth = self.run_record(
-            {**ro_orch, "generation": 6},
+            {**ro_orch, "generation": 6, "allow_extra_review_round": True},
             env={**self.env, "STUB_SUBAGENT_EVENTS": "depth2"},
         )
         self.assertEqual(res_depth.returncode, 0)
@@ -796,7 +833,7 @@ class DispatchClaudeTests(unittest.TestCase):
         self.assertEqual(d_depth["max_spawn_depth"], 2)
 
         res_failed_leaf = self.run_record(
-            {**ro_orch, "generation": 7},
+            {**ro_orch, "generation": 7, "allow_extra_review_round": True},
             env={**self.env, "STUB_SUBAGENT_EVENTS": "failed_leaf"},
         )
         self.assertEqual(res_failed_leaf.returncode, 0)
@@ -808,7 +845,7 @@ class DispatchClaudeTests(unittest.TestCase):
 
         # 6) Trailing 0-turn empty housekeeping result recovers final non-empty success text
         res_trail = self.run_record(
-            {**ro_orch, "generation": 8},
+            {**ro_orch, "generation": 8, "allow_extra_review_round": True},
             env={**self.env, "STUB_SUBAGENT_EVENTS": "1", "STUB_TRAILING_EMPTY_RESULT": "1"},
         )
         self.assertEqual(res_trail.returncode, 0)
@@ -965,6 +1002,52 @@ class DispatchClaudeTests(unittest.TestCase):
             sys.executable, str(SCRIPT), "--check-worktree", str(linked), "--ignore-build-checkouts",
         ])
         self.assertEqual(ignored_res.returncode, 0, ignored_res.stdout)
+
+    @unittest.skipUnless(shutil.which("git"), "needs git")
+    def test_read_only_review_round_cap_requires_override(self):
+        # g3 read-only refused without allow_extra_review_round
+        res = self.run_record({**self.record, "generation": 3})
+        self.assertEqual(res.returncode, 2)
+        self.assertIn("round cap", res.stderr)
+        self.assertFalse((self.root / "artifacts").exists())
+
+        # g3 read-only allowed with explicit override
+        ok = self.run_record({**self.record, "generation": 3, "allow_extra_review_round": True})
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+
+        # override rejected when generation < 3
+        bad_g2 = self.run_record({**self.record, "generation": 2, "allow_extra_review_round": True})
+        self.assertEqual(bad_g2.returncode, 2)
+        self.assertIn("generation >= 3", bad_g2.stderr)
+
+        # workspace-write g3 works without override, and rejects allow_extra_review_round
+        _, linked, _ = self.make_linked_worktree()
+        wr = {**self.record, "task": "WRITE-CAP", "generation": 3, "workspace": str(linked), "permission_mode": "workspace-write", "allow_bash": False}
+        self.assertEqual(self.run_record(wr).returncode, 0)
+        bad_wr = self.run_record({**wr, "generation": 4, "allow_extra_review_round": True})
+        self.assertEqual(bad_wr.returncode, 2)
+        self.assertIn("read-only", bad_wr.stderr)
+
+    def test_oauth_auth_preflight_and_runtime_parse_detection(self):
+        # 1) Preflight fails fast on logged_out or expired local loginExpiresAt
+        for mode, expected in (("logged_out", "not logged in"), ("expired", "expired")):
+            with self.subTest(mode=mode):
+                res = self.run_record(env={**self.env, "STUB_AUTH_EXPIRED": mode})
+                self.assertEqual(res.returncode, 2)
+                self.assertIn(expected, res.stderr)
+                self.assertFalse((self.root / "artifacts").exists())
+
+        # 2) Runtime OAuth refresh failure parses with auth_error=True and audit_ok=False
+        res_rt = self.run_record(env={**self.env, "STUB_LOGIN_EXPIRED_ERROR": "1"})
+        self.assertEqual(res_rt.returncode, 1)
+        parsed = self.run_cmd([sys.executable, str(SCRIPT), "--parse", str(self.artifact("events.jsonl", 1))])
+        self.assertEqual(parsed.returncode, 1)
+        data = json.loads(parsed.stdout)
+        self.assertFalse(data["complete"])
+        self.assertTrue(data["auth_error"])
+        self.assertFalse(data["audit_ok"])
+        self.assertTrue(any("authentication failed" in issue for issue in data["audit_issues"]))
+        self.assertIn("OAuth session expired", data["error"])
 
 
 if __name__ == "__main__":

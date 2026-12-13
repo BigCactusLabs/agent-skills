@@ -27,7 +27,16 @@ class SkillDocsTests(unittest.TestCase):
 
     def test_skill_md_stays_compact(self):
         text = self.docs[ROOT / "SKILL.md"]
-        self.assertLess(len(text), 20000, f"SKILL.md is {len(text)} chars (budget <20,000)")
+        self.assertLess(len(text), 12000, f"SKILL.md is {len(text)} chars (budget <12,000)")
+
+    def test_reference_doc_count_stays_focused(self):
+        refs = sorted((ROOT / "references").glob("*.md"))
+        self.assertGreaterEqual(len(refs), 1)
+        self.assertLessEqual(
+            len(refs),
+            3,
+            f"references/ has {len(refs)} docs ({[p.name for p in refs]}), budget <= 3",
+        )
 
     def test_no_hardcoded_user_home_paths(self):
         leaks = []

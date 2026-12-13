@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""Deterministic quiet wave runner for gravity-orchestrator (Plan-then-Wave, parallel review waves,
-and Fork-and-Flush rounds).
+"""Deterministic quiet wave runner for gravity-orchestrator (Plan-then-Wave and parallel review waves).
 
 Runs 1..6 pinned headless Claude/Codex `.run.json` records in parallel up to `--max-concurrency`
 (capped at 3), waits for all legs behind ONE wake-up to the Lead, forwards SIGINT/SIGTERM cleanly to
@@ -92,10 +91,23 @@ def prevalidate_wave(record_paths, ignore_cooldown=False):
                 f"({active.get('message', 'rate limited')}); pass --ignore-cooldown to override"
             )
 
+    if has_claude:
+        auth_ok, auth_err = dispatch_claude.check_claude_auth()
+        if not auth_ok:
+            raise ValueError(auth_err)
+
     return specs
 
 
-def run_single_leg(spec, active_procs, proc_lock, stop_event, ignore_cooldown=False, cleanup_temps=False):
+def run_single_leg(
+    spec,
+    active_procs,
+    proc_lock,
+    stop_event,
+    claude_auth_failed,
+    ignore_cooldown=False,
+    cleanup_temps=False,
+):
     if stop_event.is_set():
         return {
             "record": str(spec["record_path"]),
@@ -106,17 +118,36 @@ def run_single_leg(spec, active_procs, proc_lock, stop_event, ignore_cooldown=Fa
             "receipt": None,
             "summary": {"complete": False, "error": "wave stopped before leg launch"},
         }
+    if spec["runner"] == "claude" and claude_auth_failed.is_set():
+        return {
+            "record": str(spec["record_path"]),
+            "runner": spec["runner"],
+            "task": spec["task"],
+            "generation": spec["generation"],
+            "returncode": 1,
+            "receipt": None,
+            "summary": {
+                "complete": False,
+                "auth_error": True,
+                "audit_ok": False,
+                "error": "skipped: earlier Claude leg failed authentication (OAuth/session expired)",
+            },
+        }
 
+    child_env = None
     if spec["runner"] == "claude":
         cmd = [sys.executable, str(SCRIPT_DIR / "dispatch_claude.py")]
         if ignore_cooldown:
             cmd.append("--ignore-cooldown")
         cmd.append(str(spec["record_path"]))
+        # prevalidate_wave() already verified local Claude auth once for the whole wave.
+        child_env = {**os.environ, "GRAVITY_ORCH_SKIP_AUTH_CHECK": "1"}
     else:
         cmd = [sys.executable, str(SCRIPT_DIR / "dispatch_codex.py"), str(spec["record_path"])]
 
     proc = subprocess.Popen(
         cmd,
+        env=child_env,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -144,6 +175,8 @@ def run_single_leg(spec, active_procs, proc_lock, stop_event, ignore_cooldown=Fa
             write_last=True,
             cleanup_temps=cleanup_temps,
         )
+        if summary.get("auth_error"):
+            claude_auth_failed.set()
     else:
         summary = dispatch_codex.parse_events_file(spec["events"])
 
@@ -195,6 +228,7 @@ def main():
     active_procs = set()
     proc_lock = threading.Lock()
     stop_event = threading.Event()
+    claude_auth_failed = threading.Event()
 
     def forward_stop(signum, _frame):
         stop_event.set()
@@ -218,6 +252,7 @@ def main():
                     active_procs,
                     proc_lock,
                     stop_event,
+                    claude_auth_failed,
                     args.ignore_cooldown,
                     args.cleanup_temps,
                 ): idx
@@ -245,6 +280,8 @@ def main():
         "failed": len(ordered) - completed_count,
         "legs": ordered,
     }
+    if claude_auth_failed.is_set():
+        report["claude_auth_error"] = True
     print(json.dumps(report, indent=2))
     sys.exit(0 if wave_ok else 1)
 
