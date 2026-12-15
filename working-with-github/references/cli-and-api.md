@@ -7,6 +7,7 @@ Dated baselines: [HISTORY](HISTORY.md). For version-sensitive work, compare `gh 
 `gh auth status --active --hostname <host>` shows the active account and may refresh credentials; add `--no-refresh` to inspect stored state. With `--json hosts`, read the reported state: exit 0 does not prove valid auth. Never use `--show-token` for diagnosis.
 
 - v2.103.0+: opted-in OAuth credentials can expire and auto-refresh (github.com, `*.ghe.com`). Use `gh api` rather than copying or caching `gh auth token`. A rejected refresh token needs interactive reauth, not retries.
+- v2.106.0+: `gh auth logout` revokes the account's OAuth token and clears saved HTTPS Git helper credentials by default (pass `--no-revoke` for local-only logout).
 - `GH_TOKEN`/`GITHUB_TOKEN` (GHES: `GH_ENTERPRISE_TOKEN`/`GITHUB_ENTERPRISE_TOKEN`) override stored credentials and never refresh. Check which source is active, without printing it, before changing login or permissions.
 
 ## API

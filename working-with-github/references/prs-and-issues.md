@@ -40,7 +40,7 @@ Paginate each nested `comments` by thread ID. Authorized `resolveReviewThread` /
 `gh event listen --resource <PR-URL> --event <type>[,<type>] --timeout 30m` (v2.105.0+, preview; enrolled github.com accounts only) waits for a PR change instead of polling. Types under `com.github.pull_request.`: `review.submitted.v1`, `state.changed.v1`, `head.changed.v1`, `merge_conflict.v1`, `check_suite.status.changed.v1`.
 
 - Exits after one event (`--count`, `--follow`); timeout exits 8. Fetch `data.api_url` for what changed.
-- Nothing is replayed: read PR state once attached and after any reconnect.
+- Nothing is replayed, and events may be delivered more than once: read PR state once attached and after any reconnect.
 - Each check suite sends its own event; confirm all checks with `gh pr checks`.
 - Listening creates or reuses a subscription (24 h expiry, per-account limit; `gh event subscription list`).
 

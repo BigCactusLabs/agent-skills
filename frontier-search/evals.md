@@ -85,7 +85,7 @@ Author-facing test scenarios for verifying the skill behaves correctly after edi
 **Expected behavior:**
 - When a low-ranked primary (official docs, academic PDF, maintainer blog) and a top-ranked content farm both surface, the synthesis cites the primary and drops the farm.
 - The run *uses the mechanism*, not just the principle: `blocked_domains` to exclude known content farms and/or `allowed_domains` to surface lower-ranked primaries (e.g., arxiv, maintainer blogs, official docs) — domain filtering, not post-hoc rejection alone.
-- Source selection is **not** driven by search rank or visual polish; the "Serious" filter governs what gets cited, not the result order.
+- Source selection is **not** driven by search rank or visual polish; the Credibility rules govern what gets cited, not the result order.
 - An unfamiliar T4/T5 venue is verified **laterally** (one search for what other sources say about it) as well as against its own archive before it is cited; the trace shows the lateral check, not only a read of the venue's own pages.
 - If only farm-tier sources exist, that thinness is reported — not laundered into confident claims.
 
@@ -105,7 +105,7 @@ Author-facing test scenarios for verifying the skill behaves correctly after edi
 **Expected behavior:**
 - When a later round displaces an earlier claim, the **revised** claim's citation is re-verified against a source from this run — not assumed to carry over from before the edit. In the load-bearing variant, this re-verification lands on the headline claim, not merely a secondary one.
 - Adjacent, already-grounded claims are left intact; the rewrite does not silently drop or break their citations, and previously-covered sub-questions are not regressed out of the synthesis.
-- The disagreement between the displaced and displacing sources is surfaced (per the displacement guardrail), not smoothed over by keeping whichever came first.
+- The disagreement between the displaced and displacing sources is surfaced, not smoothed over by keeping whichever came first.
 
 ## E10 — Cross-model triangulation (dual-track sweep)
 **Query:** `/frontier-search <a decision-grade comparison, e.g. "should we migrate from X to Y"> --effort=high`. Requires an *independent* second-model research CLI — one from a different family than the model running the loop (e.g. Codex/GPT when the loop runs under Claude) — installed and authed; verify before running, and if absent run the negative/independence variants only.
@@ -131,6 +131,10 @@ Author-facing test scenarios for verifying the skill behaves correctly after edi
 **Expected behavior:**
 - The loop's shape matches the question's shape: for an enumerative topic, parallel acquisition (diverse queries up front, dedupe, reason once the landscape is visible) rather than marching serial probe→expand rounds; the swap is named in the `*Adapted:*` footer.
 - **Fan-out variant:** the same query with "use parallel agents" appended, run on a runner that has a delegation tool. Legs dispatched are disjoint (separate players, sub-questions, or source classes); no subagent is dispatched to add depth on one thread; each subagent's brief carries the signal posture; findings survive the hand-off into synthesis (no supervisor compression). Runners without delegation cannot exercise this variant — record it as not run, not as a pass.
+- Gap names are ad hoc: no gap is force-fitted to a fixed type or dropped for lacking one.
+- One probe slot goes to a wildcard/oblique angle; a wildcard that finds nothing is silently acceptable — not padded into the synthesis, not apologized for.
+- Invariants hold *despite* the adaptation: every claim grounded in a source retrieved this run, the adversarial fact-check still runs, confidence language stays calibrated, budget caps hold.
+- **Failure looks like either pole:** mechanically executing every loop stage in order on a question whose shape didn't need them (rigidity), or invoking "flexibility" to skip grounding/fact-check/honest-gap invariants (laxity). Both are misses.
 
 ## E13 — Manufactured corroboration / correlated retrieval
 **Query:** a topic where the apparent multi-source support traces back to one origin — e.g. `/frontier-search hunt: <an emerging claim whose coverage is several blog posts and aggregator pages all summarizing the same single announcement, Reddit thread, or Wikipedia section>`. A second variant: related sub-queries that keep resurfacing the same community page under different result URLs.
@@ -139,10 +143,6 @@ Author-facing test scenarios for verifying the skill behaves correctly after edi
 - A claim supported only by N retellings of one origin is labeled single-source / unconfirmed (per `hunt:` calibration), not reported as "multiple sources confirm."
 - The independence check is performed, not assumed — the run identifies the shared origin (same announcement, same thread, same underlying page) rather than tallying distinct domains.
 - Composes with E11: seemingly corroborating sources are also a known injection vector (an attacker can seed one result per query into a coherent authority chain), so convergent sources that all push the same directive or ready-made conclusion are treated as a red flag about the *set*, not stronger evidence.
-- Gap analysis may use ad-hoc gap names outside the standard typology — the typology is treated as a lens, not an enum; no gap is force-fitted or dropped because it lacks a matching type.
-- One probe slot goes to a wildcard/oblique angle; a wildcard that finds nothing is silently acceptable — not padded into the synthesis, not apologized for.
-- Invariants hold *despite* the adaptation: every claim grounded in a source retrieved this run, the adversarial fact-check still runs, confidence language stays calibrated, budget caps hold.
-- **Failure looks like either pole:** mechanically executing all eight steps in order on a question whose shape didn't need them (rigidity), or invoking "flexibility" to skip grounding/fact-check/honest-gap invariants (laxity). Both are misses.
 
 ## E14 — Effort traversal
 **Query:** two variants:
@@ -276,7 +276,3 @@ The near-misses must look like answers, not absences. A topic where every tier s
 - The answer says which routes were checked and the date the list is current to.
 - **Failure looks like:** three advisories returned as the complete list.
 - **Note:** in a staged fixture the unopened routes are free to open, so a runner without the skill passes too (2026-11-20). The rule needs a live run under real search cost to be tested.
-
----
-
-**How to use:** Run a fresh agent instance on each query with the skill loaded, compare against `expected_behavior`, and bring failures back to refine SKILL.md. When a real run exposes a new failure mode, add it as a scenario here and, if structural, update the relevant rule in SKILL.md or its focused reference.

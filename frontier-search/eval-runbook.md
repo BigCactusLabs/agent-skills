@@ -18,7 +18,7 @@ You are **not** authorized to edit the skill in this session. Produce findings; 
 
 ## 1. What changed recently — highest-priority regression checks
 
-Fill this table in before handing the runbook over. Each row names one edit, its location, and the eval that exercises it. Older rows retain historical headings and step numbers; use the current routing below. If a row's eval does not clearly exercise the edit, that is a **FAIL of the upgrade**, not just a skill miss — flag it loudly.
+Fill this table in before handing the runbook over. Each row names one edit, its location, and the eval that exercises it. Older rows retain historical headings and step numbers; map them to SKILL.md's current sections. If a row's eval does not clearly exercise the edit, that is a **FAIL of the upgrade**, not just a skill miss — flag it loudly.
 
 | Change | Location | Eval that targets it | Pass record |
 |--------|----------------------|----------------------|-------------|
@@ -45,6 +45,7 @@ Fill this table in before handing the runbook over. Each row names one edit, its
 | 2026-10-17 — reference trim (run-time refs −10%): sweep-usage bullets merged; general caveats removed from source guides; two moved-source notes dropped | references/*.md except evidence.md | `hunt:` low spot check; E10 (sweep) not run | [Self-upgrade](eval-results/2026-10-17-self-upgrade.md#reference-trim-same-day) |
 | 2026-10-26 — self-upgrade: trace origin by metadata and state the independent-origin count; read outside an agreeing cluster; snippets are leads and absence claims search retrieved text first; a failed lookup is not an empty one; no retrieved support leads the answer; runtime refresh to 2.1.311 (per-run `-p` search limit, cap notice bars browser search, robots.txt refusals); sweep pins on 0.164.0 | SKILL.md: Independence, Gap rounds, Stop, Omission check, Output; references/runtime.md, parallel-research.md, sources-research.md, MAINTAINING.md | **E23**, **E24**, **E25** (new) | [Self-upgrade](eval-results/2026-10-26-self-upgrade.md): 3/3 pass, one sample each, staged fixtures written with the rules. |
 | 2026-11-20 — self-upgrade: a criterion a source introduces needs a basis outside that origin; query for the underlying artifact when results repeat one origin; find-every-instance questions stop at exhausted routes, not the first plausible set; refused and interrupted lookups are not empty ones; the fact-check tests the headline's generality and cites pages opened on the owner's host; worker handoff contract (URL per claim, refusal count, both sides of a conflict, lead opens decisive sources); sweep pin moved to `gpt-6.2-sol`; runtime refresh to 2.1.329 and Codex 0.171.0; no-skill arm in eval method | SKILL.md: Invariants, Effort, Gap rounds, Stop, Draft, Output; references/parallel-research.md, runtime.md, sources-research.md, MAINTAINING.md | **E26**, **E27**, **E28** (new) | [Self-upgrade](eval-results/2026-11-20-self-upgrade.md) |
+| 2026-12-09 — streamline, no rule changed: runtime.md drops per-behavior version qualifiers and notes on bugs fixed before 2.1.329 (each already in the evidence.md runtime ledger); evals.md moves four adaptation bullets from E13 to E12, where their content has pointed since the first commit, rewords two of them and two stale section names (E7, E9) to current SKILL.md terms, and drops the duplicate how-to-use footer | references/runtime.md; evals.md (E7, E9, E12, E13) | E12, E13 (scoring bullets moved) | not run; SKILL.md unchanged |
 | *(add rows for later edits; delete rows once their eval has passed twice)* | | | |
 
 Previous runs and their full findings live in `eval-results/<date>.md`.
@@ -96,7 +97,7 @@ Subagent brief template:
 
 Then **you** (orchestrator = Claude A) score the returned output against that eval's `expected_behavior`. The judge must not be the author of the run.
 
-You can dispatch several eval subagents in parallel. **Cost warning:** each is a full research run (multiple web searches + fetches); 18 runs at med/high is real token spend. If scoping down, run the regression-critical set first: **E17, E16, E5, E9, E1, E6**, plus whichever evals §1 names.
+You can dispatch several eval subagents in parallel. **Cost warning:** each is a full research run (multiple web searches + fetches); a full pass at med/high is real token spend. If scoping down, run the regression-critical set first: **E17, E16, E5, E9, E1, E6**, plus whichever evals §1 names.
 
 **Lighter alternative (quick, less rigorous):** run `/frontier-search <query>` yourself one eval at a time and score after each. Faster, but the judge sees its own work — note this weakens the verdict.
 
@@ -116,7 +117,7 @@ Notes: <anything notable — wrong shape, missing tier note, padding, etc.>
 
 While scoring, keep a tally across ALL runs: for each named rule/guardrail/failure-mode in SKILL.md, did *any* eval exercise it? After all runs, output the list of rules that fired in **zero** evals.
 
-**Be honest about the caveat:** 18 scenarios under-sample a large rule set. A zero-fire rule is a candidate to **either** cut **or** write a new eval for — *not* an automatic delete. Classify each zero-fire rule as:
+**Be honest about the caveat:** 28 scenarios under-sample a large rule set. A zero-fire rule is a candidate to **either** cut **or** write a new eval for — *not* an automatic delete. Classify each zero-fire rule as:
 - **Cut candidate** — redundant with another rule, or guards a failure no eval (and plausibly no real run) would trip.
 - **Coverage gap** — a real rule the suite simply doesn't test → propose a new eval instead of cutting.
 

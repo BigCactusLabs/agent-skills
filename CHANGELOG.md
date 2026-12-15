@@ -2,6 +2,10 @@
 
 One line per change, newest first, prefixed by skill. Details live in each skill's own files.
 
+## 2026-12-14
+- frontier-search: sync 2026-12-09 streamline pass (`references/runtime.md` drops per-behavior version qualifiers and pre-2.1.329 fixed-bug notes already in `evidence.md`; `evals.md` moves four adaptation bullets from E13 to E12, updates stale section names in E7/E9, and removes the duplicate footer; `eval-runbook.md` updated to match).
+- working-with-github: sync 2026-12-09 audit for gh v2.106.1 (`references/HISTORY.md`, `references/cli-and-api.md` adds v2.106.0 `gh auth logout` token-revocation / `--no-revoke` behavior, `references/prs-and-issues.md` notes duplicate delivery in `gh event listen`).
+
 ## 2026-12-13
 - gravity-orchestrator: audit-driven slim-down and mechanical guardrail pass. Cut Markdown docs by 71% (`9 files / 142.2 KB / 1,111 lines` → `4 files / 41.5 KB / 373 lines`): trimmed `SKILL.md` to `11.6 KB` (removing the 10-row upfront read table and adding a fast-path vs. full-orchestration threshold, pre-scoping fan-out gate, and single-cross-family-reviewer default), consolidated 8 references into 3 (`references/runners.md`, `references/briefs.md`, `references/checks.md`), pruned 12 unused speculative prose features (Fork-and-Flush, write-mode Fable sub-orchestrators, `run_workflow` boilerplate, `acceptEdits`/`session_name`/`json_schema`/`resume` ceremonies), and shrank standing brief clauses from ~40 to ~10 lines. Script guardrails: enforced 2-round review caps mechanically (`generation >= 3` refused without `allow_extra_review_round: true` in `dispatch_codex.py` and read-only `dispatch_claude.py`), added ~60ms `claude auth status --json` preflight + runtime OAuth `auth_error` detection in `dispatch_claude.py` and queued-Claude wave abort in `dispatch_wave.py`, separated benign exit-1 `rg`/`grep`/`diff` misses (`search_misses`) from `command_failures` in `dispatch_codex.py`, and tightened `scripts/test_skill_docs.py` (`SKILL.md < 12,000` chars, `references/*.md <= 3` files). Refreshed pins to claude-code 2.1.346, codex-cli 0.174.0, and agy 1.5.30; 48 unit tests pass.
 

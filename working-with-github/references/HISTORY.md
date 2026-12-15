@@ -2,6 +2,17 @@
 
 Dated evidence, not current guarantees. Recheck releases/help before capability decisions.
 
+## December 9, 2026
+
+CLI v2.106.1 installed (latest). Checked `v2.106.0` and `v2.106.1` release notes via `gh release view`.
+
+| Finding | Evidence |
+| --- | --- |
+| v2.106.0 `gh auth logout` revokes the account's OAuth token by default (`--no-revoke` for local-only) and clears saved HTTPS Git helper credentials | [release](https://github.com/cli/cli/releases/tag/v2.106.0) |
+| v2.106.0 `gh run view` preserves log output after lines >64 KiB; `gh event listen` may deliver events more than once | [release](https://github.com/cli/cli/releases/tag/v2.106.0) |
+| v2.106.0 security fixes: C1 control-character neutralization (`repo read-file`, `api`, `agent-task view --log`, `skill`) and `gh skill update` cross-repo name fix | [release](https://github.com/cli/cli/releases/tag/v2.106.0) |
+| v2.106.1 auth token refresh error reporting and event-listen hint fixes | [release](https://github.com/cli/cli/releases/tag/v2.106.1) |
+
 ## November 20, 2026
 
 CLI v2.105.0 installed (latest). gh-stack v0.3.0 unchanged; gh-aw v1.3.1 and gh-actions-lock v0.5.1 source-checked, not installed. Help and read-only API only; no event subscription created. November 12 CLI rows rechecked against help (issue 14371 still open); changelog rows not rechecked.
