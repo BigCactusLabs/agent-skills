@@ -26,13 +26,13 @@ Acceptance: [contract-derived cases and verified commands]
 
 ## Specialized brief variants
 
-### Code-review brief (Opus `medium` or Codex Astra `high`)
-Use the standing clauses (read-only role: *no edits, no git mutations, no subagents*). On Codex Astra, add: *avoid shell heredocs (`<<EOF`), which fail in `read-only` sandbox.*
-- **Supply:** (1) exact reviewed snapshot (base SHA, target SHA or diff path, changed + untracked files), (2) authoritative contracts/schemas and which checks already ran with results, (3) author-reported risks strictly as **unverified leads** (never author verdicts or transcripts), (4) for `g2` delta reviews, prior finding IDs and accepted rulings.
+### Code-review brief (Opus `medium` / `high` or Codex Astra `medium` / `high`)
+Use the standing clauses (read-only role: *no edits, no git mutations, no subagents*; keep the standing `DONE | BLOCKED | ESCALATE | CHECKPOINT` status line on every brief). On Codex Astra, add: *do NOT run `gh`, `curl`, or other network shell commands inside the network-blocked `read-only` sandbox; avoid shell heredocs (`<<EOF`), which fail in `read-only`.*
+- **Supply:** (1) exact reviewed snapshot (base SHA, target SHA or diff path, changed + untracked files), (2) authoritative contracts/schemas (including any external reference files mounted for the builder, so the reviewer does not hunt `/tmp` or `~/.cache`) and which checks already ran with results, (3) author-reported risks strictly as **unverified leads** (never author verdicts or transcripts), (4) for `g2` delta reviews, prior finding IDs and accepted rulings.
 - **Require per finding:** ID, class (`defect`, `contract-decision`, `integration-owned`, `advisory`), severity, `path:line`, trigger, expected vs observed, evidence (`CONFIRMED` when supplied evidence proves it; `PLAUSIBLE` for reasoning-only concerns; return reproduction commands to Lead rather than mutating state), and **smallest adequate closure** (alternatives labeled as alternatives, never cumulative).
 - `DONE` means review finished, never code approval.
 
-### Live-web frontier sweep brief (Codex `gpt-6.2-sol` / `gpt-6.2-astra`)
+### Live-web frontier sweep brief (Codex `gpt-6.2-sol` / `gpt-6.3-astra`)
 Use `"purpose": "frontier-sweep"`, `"web_search": "live"`. Include the standing read-only clauses plus:
 - **Network rule (mandatory):** `Use native live web search only; do NOT run gh, curl, or other network shell commands inside the network-blocked read-only sandbox.`
 - **Require:** concrete dates, primary/practitioner URLs opened or cited, explicit disconfirming evidence, and clear separation of verified facts vs unverified leads.
@@ -60,7 +60,7 @@ Before dispatching code that changes interacting state rules in a silent-failure
 |---|---|---|---|---|---|
 | Starting state | Explicit values & omissions | Persisted result or typed rejection | Expected metadata | Exact effects or none | Named case & assertions |
 
-3. Keep rules sharing an unsettled invariant under one owner (or serialized phases).
+3. Keep rules sharing an unsettled invariant under one owner (or serialized phases). Split large `allow_bash: false` migrations (>15 files) into 2 scoped legs and set `max_budget_usd` on `xhigh` builds so a single leg cannot burn runaway turns.
 
 ## Failure classification
 
@@ -68,12 +68,12 @@ Classify every failure **before** changing model or effort:
 
 | Evidence | Next action |
 |---|---|
-| Missing tool/file, contradictory brief, bad verifier, oversized context | Fix brief or split inputs; **retain tier**. Never widen permissions |
-| Missing dep, OOM, contended port/simulator, transient infra error | Fix readiness or cut concurrency; **retain tier** |
+| Missing tool/file, main-checkout path leak, contradictory brief, bad verifier, oversized context | Fix brief or split inputs; **retain tier**. Never widen permissions |
+| Missing dep, OOM, contended port/simulator, transient network error (`network_error: true`) | Fix readiness, cut concurrency, or retry fresh; **retain tier** |
 | Sound approach, checks improving, hit turn/time/budget limit | Start fresh with checkpoint/diff summary (or resume same phase); **retain tier** |
-| Right strategy, missed subtle edge case or hard finish | **Depth failure:** step effort up (`medium` → `xhigh` Opus; `medium` → `high` Fable; `high` → `xhigh` Astra) |
+| Right strategy, missed subtle edge case or hard finish | **Depth failure:** step effort up (`medium` → `high` → `xhigh` Opus; `medium` → `high` Fable/Astra; `Helium High` → `Helium XHigh` → `Neon High` AGY) |
 | Wrong mental model, looping, missed invariant | **Conceptual failure:** stop, discard poisoned context, dispatch fresh naming the dead end, step tier up (or consult Fable / pull to Lead) |
-| Auth (`auth_error: true`) or rate limit (`rate_limited: true`) | **Halt affected lane immediately.** Ask user to run `claude auth login` on auth failure; fail over to native AGY + Codex Astra on Claude 429 |
+| Auth (`auth_error: true`) or rate limit (`rate_limited: true`) | **Halt affected lane immediately.** Ask user to run `claude auth login` on auth failure; on Fable-only weekly cap continue with Opus; on global Claude 429 fail over to native AGY + Codex Astra |
 
 ## Repair brief & review-loop discipline
 
@@ -86,7 +86,10 @@ Classify every failure **before** changing model or effort:
 
 ## Manifest & cross-session handoff (full orchestration)
 
-Skip `manifest.py` and `threads/*.md` on 1–2 leg fast-path tasks. For `≥3` concurrent legs, `≥2` workstreams, or multi-session handoffs, use `scripts/manifest.py` (`init`, `upsert`, `decision`, `pending`, `show`) at **wave boundaries only** (never edit `manifest.json` by hand; `upsert` preserves sibling tasks and monotonically guards `repair_count` / `rejected_reviews_since_clean`).
+Skip `manifest.py` and `threads/*.md` on 1–2 leg fast-path tasks. For `≥3` concurrent legs, `≥2` workstreams, or multi-session handoffs, use `scripts/manifest.py` at **wave boundaries only** (never edit `manifest.json` by hand; upserts preserve sibling tasks and monotonically guard `repair_count` / `rejected_reviews_since_clean`):
+- `manifest.py init <scratch> [--session ID]` · `manifest.py show <scratch>`
+- `manifest.py upsert-batch <scratch> (--json '[...]' | --file batch.json)` · `manifest.py sync-wave <scratch> (--file wave.json | --json '{...}') [--thread SLUG]`
+- `manifest.py decision <scratch> --thread SLUG --text "..."` · `manifest.py pending <scratch> --id PD-1 --thread SLUG --status open|resolved --summary "..." [--options-json '[...]'] [--recommendation "..."]`
 
 On every `Needs-You` checkpoint or end-of-session handoff:
 1. Materialize `<scratchpad>/threads/<project>--<topic>.md` (settled decisions, invariants, file map, ruled-out dead ends, open picks; inline relevant sections into fresh briefs, never `--add-dir` on write legs).

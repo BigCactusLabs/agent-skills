@@ -124,6 +124,77 @@ class ManifestTests(unittest.TestCase):
         self.assertEqual(len(sdata["open_pending_decisions"]), 1)
         self.assertTrue(any(str(thread_file) in line for line in sdata["resume_pointers"]))
 
+    def test_upsert_batch_atomic_and_sync_wave(self):
+        self.assertEqual(self.run_cli("init", str(self.scratch)).returncode, 0)
+        batch = [
+            {"task": "W1", "thread": "proj/wave", "attention": "working", "generation": 1, "repair_count": 1},
+            {"task": "W2", "thread": "proj/wave", "attention": "working", "generation": 1},
+        ]
+        r_ok = self.run_cli("upsert-batch", str(self.scratch), "--json", json.dumps(batch))
+        self.assertEqual(r_ok.returncode, 0, r_ok.stderr)
+        out = json.loads(r_ok.stdout)
+        self.assertEqual(out["updated_tasks"], ["W1", "W2"])
+        self.assertEqual(out["count"], 2)
+
+        # Atomic failure: second item decrements W1 repair_count -> neither W3 nor W1 updates
+        bad_batch = [
+            {"task": "W3", "thread": "proj/wave", "attention": "working"},
+            {"task": "W1", "repair_count": 0},
+        ]
+        r_bad = self.run_cli("upsert-batch", str(self.scratch), "--json", json.dumps(bad_batch))
+        self.assertEqual(r_bad.returncode, 2)
+        doc = json.loads((self.scratch / "manifest.json").read_text(encoding="utf-8"))
+        self.assertNotIn("W3", doc["tasks"])
+        self.assertEqual(doc["tasks"]["W1"]["repair_count"], 1)
+
+        # sync-wave ingests a dispatch_wave report in one call (enriches from sibling .run.json)
+        rec_file = self.scratch / "W1.g1.run.json"
+        rec_file.write_text(json.dumps({
+            "task": "W1", "model": "claude-opus-5-5", "effort": "xhigh", "workspace": "/tmp/wt-w1",
+        }), encoding="utf-8")
+        wave_report = {
+            "wave_ok": False,
+            "total": 3,
+            "completed": 1,
+            "failed": 2,
+            "legs": [
+                {
+                    "task": "W1",
+                    "generation": 1,
+                    "runner": "claude",
+                    "record": str(rec_file),
+                    "returncode": 0,
+                    "summary": {"complete": True, "audit_ok": True, "status_line": "DONE"},
+                },
+                {
+                    "task": "W2",
+                    "generation": 1,
+                    "runner": "claude",
+                    "returncode": 0,
+                    "summary": {"complete": True, "audit_ok": True, "status_line": "BLOCKED: allowLocalBinding"},
+                },
+                {
+                    "task": "W3-REV",
+                    "generation": 1,
+                    "runner": "codex",
+                    "returncode": 1,
+                    "summary": {"complete": False, "auth_error": False, "error": "turn.failed"},
+                },
+            ],
+        }
+        wave_file = self.scratch / "wave.json"
+        wave_file.write_text(json.dumps(wave_report), encoding="utf-8")
+        r_sw = self.run_cli("sync-wave", str(self.scratch), "--file", str(wave_file), "--thread", "proj/wave")
+        self.assertEqual(r_sw.returncode, 0, r_sw.stderr)
+        doc2 = json.loads((self.scratch / "manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(doc2["tasks"]["W1"]["turn_state"], "done")
+        self.assertEqual(doc2["tasks"]["W1"]["workspace"], "/tmp/wt-w1")
+        self.assertEqual(doc2["tasks"]["W1"]["requested_model_effort"], "claude-opus-5-5 (xhigh)")
+        self.assertEqual(doc2["tasks"]["W1"]["repair_count"], 1)
+        self.assertEqual(doc2["tasks"]["W2"]["attention"], "needs-you")
+        self.assertEqual(doc2["tasks"]["W3-REV"]["turn_state"], "failed")
+        self.assertEqual(doc2["tasks"]["W3-REV"]["surface"], "codex-astra")
+
 
 if __name__ == "__main__":
     unittest.main()

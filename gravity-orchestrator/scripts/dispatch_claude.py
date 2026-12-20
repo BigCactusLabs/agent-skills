@@ -44,9 +44,10 @@ REQUIRED = {
 OPTIONAL = {
     "session_id", "user_approved_max", "allow_extra_review_round",
     "write_mode", "allow_bash", "allow_git_commit", "allow_local_binding",
-    "allowed_domains", "deny_read", "additional_dirs", "json_schema",
-    "max_budget_usd", "require_worktree", "allow_subagents",
+    "allow_local_ports", "allowed_domains", "deny_read", "additional_dirs",
+    "json_schema", "max_budget_usd", "require_worktree", "allow_subagents",
     "subagent_model", "forward_subagent_text", "session_name",
+    "no_session_persistence",
 }
 
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
@@ -156,6 +157,14 @@ def linked_worktree_info(workspace):
     return top, gitdir, common, commit_roots
 
 
+def claude_model_family(model):
+    """Extract Claude model family (e.g. 'opus', 'fable', 'sonnet') from a pinned model ID."""
+    if not isinstance(model, str):
+        return "all"
+    m = re.match(r"^claude-([a-z0-9]+)-", model.strip().lower())
+    return m.group(1) if m else "all"
+
+
 def cooldown_file_path():
     """Return path to the shared cross-session Claude 429 cooldown marker."""
     override = os.environ.get("GRAVITY_ORCH_COOLDOWN_FILE")
@@ -164,8 +173,8 @@ def cooldown_file_path():
     return Path(tempfile.gettempdir()).resolve() / "gravity-orch-claude-cooldown.json"
 
 
-def read_active_cooldown(now=None):
-    """Return active cooldown dict if a recorded Claude rate-limit window has not expired, else None."""
+def read_active_cooldown(now=None, model=None):
+    """Return active cooldown dict for all Claude models or the requested model family, else None."""
     now = time.time() if now is None else now
     cpath = cooldown_file_path()
     if not cpath.is_file():
@@ -176,24 +185,73 @@ def read_active_cooldown(now=None):
         return None
     if not isinstance(data, dict):
         return None
-    resets_at = data.get("resets_at_epoch")
-    if not isinstance(resets_at, (int, float)) or resets_at <= now:
-        return None
-    return data
+
+    scopes = data.get("scopes") if isinstance(data.get("scopes"), dict) else {}
+    all_entry = scopes.get("all")
+    if isinstance(all_entry, dict):
+        r = all_entry.get("resets_at_epoch")
+        if isinstance(r, (int, float)) and r > now:
+            return all_entry
+
+    # Legacy single-entry format (no scopes dict or global top-level marker)
+    if data.get("scope", "all") == "all":
+        resets_at = data.get("resets_at_epoch")
+        if isinstance(resets_at, (int, float)) and resets_at > now:
+            return data
+
+    if model:
+        fam = claude_model_family(model)
+        fam_entry = scopes.get(fam)
+        if isinstance(fam_entry, dict):
+            r = fam_entry.get("resets_at_epoch")
+            if isinstance(r, (int, float)) and r > now:
+                return fam_entry
+    return None
 
 
-def write_cooldown(resets_at_epoch, message, source_events):
-    """Persist a cross-session Claude rate-limit cooldown marker atomically; best-effort under sandboxes."""
-    if not isinstance(resets_at_epoch, (int, float)) or resets_at_epoch <= time.time():
+def write_cooldown(resets_at_epoch, message, source_events, scope="all"):
+    """Persist a cross-session Claude rate-limit cooldown marker atomically; supports per-model scopes."""
+    now = time.time()
+    if not isinstance(resets_at_epoch, (int, float)) or resets_at_epoch <= now:
         return None
     cpath = cooldown_file_path()
-    payload = {
+    entry = {
+        "scope": scope,
         "resets_at_epoch": resets_at_epoch,
         "resets_at": datetime.fromtimestamp(resets_at_epoch, timezone.utc).isoformat(),
         "message": message,
         "recorded_at": datetime.now(timezone.utc).isoformat(),
         "source_events": str(source_events),
     }
+    scopes = {}
+    if cpath.is_file():
+        try:
+            existing = json.loads(cpath.read_text(encoding="utf-8"))
+            if isinstance(existing, dict):
+                raw_scopes = existing.get("scopes")
+                if isinstance(raw_scopes, dict):
+                    for k, v in raw_scopes.items():
+                        if isinstance(v, dict) and isinstance(v.get("resets_at_epoch"), (int, float)) and v["resets_at_epoch"] > now:
+                            scopes[k] = v
+                elif existing.get("scope", "all") == "all" and isinstance(existing.get("resets_at_epoch"), (int, float)) and existing["resets_at_epoch"] > now:
+                    scopes["all"] = {
+                        "scope": "all",
+                        "resets_at_epoch": existing["resets_at_epoch"],
+                        "resets_at": existing.get("resets_at"),
+                        "message": existing.get("message"),
+                        "recorded_at": existing.get("recorded_at"),
+                        "source_events": existing.get("source_events"),
+                    }
+        except (OSError, json.JSONDecodeError):
+            pass
+    scopes[scope] = entry
+
+    payload = {"scopes": scopes}
+    if "all" in scopes:
+        payload.update(scopes["all"])
+    else:
+        payload["scope"] = scope
+        payload["recorded_at"] = entry["recorded_at"]
     try:
         cpath.parent.mkdir(parents=True, exist_ok=True)
         tmp = cpath.with_name(f".{cpath.name}.{os.getpid()}.tmp")
@@ -374,6 +432,61 @@ AUTH_ERROR_PHRASES = (
     "please run /login",
 )
 
+NETWORK_ERROR_PHRASES = (
+    "enotfound",
+    "econnreset",
+    "etimedout",
+    "econnrefused",
+    "connection dropped",
+    "can't reach the api server",
+    "network error",
+)
+
+
+def find_cc_writes_dirs(top):
+    """Return non-symlink `.claude/.cc-writes` directories anywhere under `top` (excluding `.git`)."""
+    found = []
+    for folder, folders, _ in os.walk(top):
+        folders[:] = [f for f in folders if f != ".git"]
+        if Path(folder).name == ".claude" and ".cc-writes" in folders:
+            claude_dir = Path(folder)
+            cc_dir = claude_dir / ".cc-writes"
+            if not claude_dir.is_symlink() and not cc_dir.is_symlink() and cc_dir.is_dir():
+                found.append(cc_dir)
+                folders.remove(".cc-writes")
+    return sorted(found)
+
+
+def clean_cc_writes_dirs(top):
+    """Remove untracked `.claude/.cc-writes` residue (and empty parent `.claude/` dirs) under `top`."""
+    cleaned = []
+    for cc_dir in find_cc_writes_dirs(top):
+        try:
+            shutil.rmtree(cc_dir)
+            cleaned.append(str(cc_dir.relative_to(top)))
+            parent = cc_dir.parent
+            if parent.is_dir() and not parent.is_symlink() and not any(parent.iterdir()):
+                parent.rmdir()
+        except OSError:
+            continue
+    return cleaned
+
+
+def check_brief_main_checkout_refs(brief_text, workspace, main_checkout):
+    """Return a warning list when a linked-worktree write brief references the lead's main checkout path."""
+    if not brief_text or main_checkout is None:
+        return []
+    main_str = str(main_checkout)
+    if str(workspace) == main_str:
+        return []
+    pattern = re.compile(re.escape(main_str) + r"(?=/|$|[^A-Za-z0-9._-])")
+    if pattern.search(brief_text):
+        return [
+            f"brief references main checkout path ({main_str}) inside linked-worktree write leg "
+            f"({workspace}); --restricted denies Read/Glob outside the worktree unless inlined or mounted"
+        ]
+    return []
+
 
 def parse_iso_epoch(raw):
     if not isinstance(raw, str) or not raw.strip():
@@ -513,7 +626,7 @@ def prepare(record, record_path=None):
     # Reject write-only options on read-only runs so records stay unambiguous.
     write_only_keys = (
         "write_mode", "allow_bash", "allow_git_commit", "allow_local_binding",
-        "allowed_domains", "deny_read", "require_worktree",
+        "allow_local_ports", "allowed_domains", "deny_read", "require_worktree",
     )
     if perm_mode == "read-only":
         present = [k for k in write_only_keys if k in record]
@@ -615,10 +728,22 @@ def prepare(record, record_path=None):
             raise ValueError("max_budget_usd must be a positive number")
         max_budget = val
 
+    # Default True on fresh single-leg read-only starts so ~/.claude/projects/ does not accumulate
+    # one-shot review/plan sessions (artifact_dir already captures events.jsonl and last.md).
+    # Keep persistence on by default for workspace-write, sub-orchestrators, named sessions, and resume/fork.
+    default_no_persist = (
+        perm_mode == "read-only"
+        and action == "start"
+        and not allow_subagents
+        and session_name is None
+    )
+    no_session_persistence = validate_bool(record, "no_session_persistence", default_no_persist)
+
     write_mode = None
     allow_bash = False
     allow_git_commit = False
     allow_local_binding = False
+    allow_local_ports = []
     allowed_domains = []
     deny_read = []
     if perm_mode == "workspace-write":
@@ -640,6 +765,15 @@ def prepare(record, record_path=None):
             raise ValueError("allow_local_binding requires allow_bash: true")
         if allow_git_commit and wt_info is None:
             raise ValueError("allow_git_commit requires a linked git worktree")
+        if "allow_local_ports" in record:
+            if not allow_bash:
+                raise ValueError("allow_local_ports requires allow_bash: true")
+            raw_ports = record["allow_local_ports"]
+            if not isinstance(raw_ports, list) or not all(
+                type(p) is int and 1 <= p <= 65535 for p in raw_ports
+            ):
+                raise ValueError("allow_local_ports must be a list of integer port numbers (1..65535)")
+            allow_local_ports = raw_ports
         if "allowed_domains" in record:
             raw_domains = record["allowed_domains"]
             if not isinstance(raw_domains, list) or not all(
@@ -705,6 +839,8 @@ def prepare(record, record_path=None):
             argv += ["--settings", paths["settings"]]
 
     argv += ["--output-format", "stream-json", "--verbose"]
+    if no_session_persistence:
+        argv += ["--no-session-persistence"]
     if forward_subagent_text:
         argv += ["--forward-subagent-text"]
     if session_name is not None:
@@ -727,6 +863,7 @@ def prepare(record, record_path=None):
             "write_mode": write_mode,
             "allow_git_commit": allow_git_commit,
             "allow_local_binding": allow_local_binding,
+            "allow_local_ports": allow_local_ports,
             "allowed_domains": allowed_domains,
             "deny_read": deny_read,
             "git_commit_roots": [str(p) for p in wt_info[3]] if (allow_git_commit and wt_info) else [],
@@ -743,6 +880,8 @@ def build_sandbox_settings(workspace, tmpdir, cache_root, sandbox_config):
     }
     if sandbox_config.get("allow_local_binding"):
         network["allowLocalBinding"] = True
+    if sandbox_config.get("allow_local_ports"):
+        network["allowLocalPorts"] = sandbox_config["allow_local_ports"]
     return {
         "sandbox": {
             "enabled": True,
@@ -796,7 +935,13 @@ def parse_events_file(events_path, write_last=False, overwrite_last=False, clean
     agent_model_overrides = []
     rate_limit_rejected = False
     rate_limit_resets_at_epoch = None
+    rate_limit_status = None
+    rate_limit_type = None
     five_hour_utilization = None
+    seven_day_utilization = None
+    five_hour_rejected = False
+    seven_day_rejected = False
+    usage_scopes_at_limit = {}
     auth_error_event = False
 
     for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
@@ -863,16 +1008,51 @@ def parse_events_file(events_path, write_last=False, overwrite_last=False, clean
         elif etype == "rate_limit_event":
             info = event.get("rate_limit_info")
             if isinstance(info, dict):
-                if info.get("status") == "rejected":
+                rl_st = info.get("status")
+                if isinstance(rl_st, str):
+                    rate_limit_status = rl_st
+                rl_type = info.get("rateLimitType")
+                if isinstance(rl_type, str):
+                    rate_limit_type = rl_type
+                if rl_st == "rejected":
                     rate_limit_rejected = True
                     resets_at = info.get("resetsAt")
                     if isinstance(resets_at, (int, float)):
                         rate_limit_resets_at_epoch = resets_at
                 windows = info.get("unifiedWindows")
-                if isinstance(windows, dict) and isinstance(windows.get("five_hour"), dict):
-                    util = windows["five_hour"].get("utilization")
-                    if isinstance(util, (int, float)):
-                        five_hour_utilization = util
+                if isinstance(windows, dict):
+                    fh = windows.get("five_hour")
+                    if isinstance(fh, dict):
+                        util = fh.get("utilization")
+                        if isinstance(util, (int, float)):
+                            five_hour_utilization = util
+                        if fh.get("status") == "rejected":
+                            five_hour_rejected = True
+                    sd = windows.get("seven_day")
+                    if isinstance(sd, dict):
+                        util = sd.get("utilization")
+                        if isinstance(util, (int, float)):
+                            seven_day_utilization = util
+                        if sd.get("status") == "rejected":
+                            seven_day_rejected = True
+                scopes_obj = info.get("usageScopes")
+                if isinstance(scopes_obj, dict) and isinstance(scopes_obj.get("others"), dict):
+                    for sid, sdata in scopes_obj["others"].items():
+                        if not isinstance(sdata, dict):
+                            continue
+                        sutil = sdata.get("utilization")
+                        if sdata.get("at_limit") is True or (isinstance(sutil, (int, float)) and sutil >= 0.95):
+                            sreset = sdata.get("resets_at")
+                            usage_scopes_at_limit[str(sid)] = {
+                                "scope": str(sid),
+                                "utilization": sutil,
+                                "at_limit": bool(sdata.get("at_limit")),
+                                "resets_at": (
+                                    datetime.fromtimestamp(sreset, timezone.utc).isoformat()
+                                    if isinstance(sreset, (int, float))
+                                    else None
+                                ),
+                            }
         elif etype == "result":
             result_event = event
             result_events_count += 1
@@ -932,6 +1112,12 @@ def parse_events_file(events_path, write_last=False, overwrite_last=False, clean
         or (is_error and result_event and result_event.get("api_error_type") == "authentication_error")
         or (is_error and any(phrase in result_text_lower for phrase in AUTH_ERROR_PHRASES))
     )
+    network_error = bool(
+        is_error
+        and not rate_limited
+        and not auth_error
+        and any(phrase in result_text_lower for phrase in NETWORK_ERROR_PHRASES)
+    )
     rate_limit_resets_at = (
         datetime.fromtimestamp(rate_limit_resets_at_epoch, timezone.utc).isoformat()
         if isinstance(rate_limit_resets_at_epoch, (int, float))
@@ -977,6 +1163,7 @@ def parse_events_file(events_path, write_last=False, overwrite_last=False, clean
     audit_issues = []
     audit_warnings = []
     audit_ok = None
+    req_model_for_scope = None
     if dispatch_path.is_file():
         try:
             dispatch_doc = json.loads(dispatch_path.read_text(encoding="utf-8"))
@@ -986,6 +1173,7 @@ def parse_events_file(events_path, write_last=False, overwrite_last=False, clean
         else:
             req = dispatch_doc.get("requested") if isinstance(dispatch_doc, dict) else {}
             req_model = req.get("model") if isinstance(req, dict) else None
+            req_model_for_scope = req_model
             sub_model = dispatch_doc.get("subagent_model") if isinstance(dispatch_doc, dict) else None
             allow_subs = bool(dispatch_doc.get("allow_subagents")) if isinstance(dispatch_doc, dict) else False
             expected_models = sorted({m for m in (req_model, sub_model) if isinstance(m, str)})
@@ -1023,12 +1211,29 @@ def parse_events_file(events_path, write_last=False, overwrite_last=False, clean
         audit_issues.append("authentication failed (OAuth/session expired — run `claude auth login`)")
         audit_ok = False
 
+    if isinstance(five_hour_utilization, (int, float)) and five_hour_utilization >= 0.85:
+        audit_warnings.append(f"high five_hour Claude utilization ({five_hour_utilization:.0%})")
+    if isinstance(seven_day_utilization, (int, float)) and seven_day_utilization >= 0.85:
+        audit_warnings.append(f"high seven_day Claude utilization ({seven_day_utilization:.0%})")
+
+    rate_limit_scope = "all"
+    if rate_limited:
+        fam = claude_model_family(observed_model or req_model_for_scope)
+        rl_type_l = (rate_limit_type or "").lower()
+        if fam != "all" and not five_hour_rejected and not seven_day_rejected and (
+            fam in rl_type_l
+            or (f"{fam} limit" in result_text_lower)
+            or (rl_type_l not in ("", "five_hour", "seven_day") and "5-hour limit" not in result_text_lower)
+        ):
+            rate_limit_scope = fam
+
     cooldown_written = None
     if rate_limited and isinstance(rate_limit_resets_at_epoch, (int, float)):
         cooldown_written = write_cooldown(
             rate_limit_resets_at_epoch,
             result_text.strip()[:300] or "Claude rate limit reached",
             path,
+            scope=rate_limit_scope,
         )
 
     cleaned_temps = None
@@ -1079,14 +1284,23 @@ def parse_events_file(events_path, write_last=False, overwrite_last=False, clean
         summary["api_error_status"] = api_error_status
     if rate_limited:
         summary["rate_limited"] = True
+        summary["rate_limit_scope"] = rate_limit_scope
         if rate_limit_resets_at is not None:
             summary["rate_limit_resets_at"] = rate_limit_resets_at
         if cooldown_written is not None:
             summary["cooldown_file"] = cooldown_written
     if auth_error:
         summary["auth_error"] = True
+    if network_error:
+        summary["network_error"] = True
     if five_hour_utilization is not None:
         summary["five_hour_utilization"] = five_hour_utilization
+    if seven_day_utilization is not None:
+        summary["seven_day_utilization"] = seven_day_utilization
+    if rate_limit_status in ("allowed_warning", "rejected"):
+        summary["rate_limit_status"] = rate_limit_status
+    if usage_scopes_at_limit:
+        summary["usage_scopes_at_limit"] = list(usage_scopes_at_limit.values())
     if cleaned_temps is not None:
         summary["cleaned_temps"] = cleaned_temps
     if result_event and result_event.get("errors"):
@@ -1109,21 +1323,33 @@ def parse_events_file(events_path, write_last=False, overwrite_last=False, clean
 
 
 def cmd_dispatch(record_path, ignore_cooldown=False):
+    record = json.loads(Path(record_path).read_text(encoding="utf-8"))
+    workspace, brief, artifacts, paths, argv, sandbox_config, subagent_model = prepare(record, record_path=record_path)
     if not ignore_cooldown and not os.environ.get("GRAVITY_ORCH_IGNORE_COOLDOWN"):
-        active = read_active_cooldown()
+        active = read_active_cooldown(model=record.get("model"))
         if active is not None:
+            scope = active.get("scope", "all")
+            scope_note = f" ({scope})" if scope != "all" else ""
             raise ValueError(
-                f"active Claude rate-limit cooldown until {active.get('resets_at', 'unknown')} "
+                f"active Claude{scope_note} rate-limit cooldown until {active.get('resets_at', 'unknown')} "
                 f"({active.get('message', 'rate limit')}); pass --ignore-cooldown to override"
             )
 
-    record = json.loads(Path(record_path).read_text(encoding="utf-8"))
-    workspace, brief, artifacts, paths, argv, sandbox_config, subagent_model = prepare(record, record_path=record_path)
     executable = find_claude_binary()
     auth_ok, auth_err = check_claude_auth(executable)
     if not auth_ok:
         raise ValueError(auth_err)
     artifacts.mkdir(parents=True, exist_ok=True)
+
+    brief_warnings = []
+    if record.get("permission_mode") == "workspace-write":
+        wt_info = linked_worktree_info(workspace)
+        main_checkout = wt_info[2].parent if (wt_info and wt_info[2].name == ".git") else None
+        brief_warnings = check_brief_main_checkout_refs(
+            brief.read_text(encoding="utf-8", errors="replace"),
+            workspace,
+            main_checkout,
+        )
 
     tmpdir = None
     cache_root = None
@@ -1196,6 +1422,7 @@ def cmd_dispatch(record_path, ignore_cooldown=False):
                 "worker_env": worker_env,
                 "runtime_model": None,
                 "runtime_effort": None,
+                "brief_warnings": brief_warnings,
                 "note": "Prepared dispatch only; not completion or acceptance evidence. Runtime settings unknown until observed.",
             },
             output,
@@ -1203,18 +1430,16 @@ def cmd_dispatch(record_path, ignore_cooldown=False):
         )
         output.write("\n")
 
-    print(
-        json.dumps(
-            {
-                "dispatch": paths["dispatch"],
-                "pid": os.getpid(),
-                "events": paths["events"],
-                "stderr": paths["stderr"],
-                "tmpdir": tmpdir,
-            }
-        ),
-        flush=True,
-    )
+    receipt = {
+        "dispatch": paths["dispatch"],
+        "pid": os.getpid(),
+        "events": paths["events"],
+        "stderr": paths["stderr"],
+        "tmpdir": tmpdir,
+    }
+    if brief_warnings:
+        receipt["warnings"] = brief_warnings
+    print(json.dumps(receipt), flush=True)
 
     with brief.open("rb") as prompt, open(paths["events"], "xb") as events, open(paths["stderr"], "xb") as errors:
         os.dup2(prompt.fileno(), 0)
@@ -1248,6 +1473,11 @@ def main():
         help="with --check-worktree, ignore known SwiftPM/Xcode dependency checkouts (.build*/checkouts, SourcePackages/checkouts)",
     )
     parser.add_argument(
+        "--clean-cc-writes",
+        action="store_true",
+        help="with --check-worktree, remove untracked .claude/.cc-writes residue (and empty parent .claude/) when worktree is clean",
+    )
+    parser.add_argument(
         "--parse",
         action="store_true",
         help="parse one or more stream-json event logs (positional paths) into compact JSON summaries",
@@ -1279,8 +1509,8 @@ def main():
         parser.error("cannot combine --check-worktree, --parse, and --cleanup")
     if (args.write_last or args.overwrite_last or args.cleanup_temps) and not args.parse:
         parser.error("--write-last / --overwrite-last / --cleanup-temps require --parse")
-    if args.ignore_build_checkouts and args.check_worktree is None:
-        parser.error("--ignore-build-checkouts requires --check-worktree")
+    if (args.ignore_build_checkouts or args.clean_cc_writes) and args.check_worktree is None:
+        parser.error("--ignore-build-checkouts / --clean-cc-writes require --check-worktree")
     if args.ignore_cooldown and mode_count > 0:
         parser.error("--ignore-cooldown applies only to launch mode")
 
@@ -1293,11 +1523,23 @@ def main():
         problems = check_worktree(top, ignore_build_checkouts=args.ignore_build_checkouts)
         for problem in problems:
             print(f"check-worktree: {problem}")
-        if not problems and (top / ".claude" / ".cc-writes").exists():
-            print(
-                "check-worktree: note: untracked .claude/.cc-writes exists (exclude or remove before staging)",
-                file=sys.stderr,
-            )
+        if not problems:
+            cc_dirs = find_cc_writes_dirs(top)
+            if cc_dirs:
+                if args.clean_cc_writes:
+                    cleaned = clean_cc_writes_dirs(top)
+                    if cleaned:
+                        print(
+                            f"check-worktree: cleaned untracked {', '.join(cleaned)}",
+                            file=sys.stderr,
+                        )
+                else:
+                    rels = ", ".join(str(p.relative_to(top)) for p in cc_dirs[:5])
+                    print(
+                        f"check-worktree: note: untracked {rels} exists "
+                        "(pass --clean-cc-writes or remove before staging)",
+                        file=sys.stderr,
+                    )
         sys.exit(1 if problems else 0)
 
     if args.cleanup:

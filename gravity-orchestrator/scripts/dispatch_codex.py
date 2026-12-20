@@ -34,10 +34,10 @@ REQUIRED = {
 OPTIONAL = {
     "thread_id", "user_approved_max", "allow_extra_review_round",
     "web_search", "output_schema", "skip_git_repo_check",
-    "ignore_user_config", "images", "purpose",
+    "ignore_user_config", "images", "purpose", "ephemeral",
 }
 
-EFFORTS = ("high", "xhigh", "max")
+EFFORTS = ("medium", "high", "xhigh", "max")
 WEB_SEARCH_MODES = ("disabled", "cached", "live")
 PURPOSES = ("review", "plan-critique", "frontier-sweep")
 
@@ -112,11 +112,11 @@ def prepare(record, record_path=None):
         if not isinstance(model, str) or not PINNED_SWEEP_MODEL_RE.fullmatch(model):
             raise ValueError(
                 "frontier-sweep model must be a pinned full Astra or Sol model ID "
-                "(e.g. gpt-6.2-astra, gpt-6.2-sol); aliases and other models are refused"
+                "(e.g. gpt-6.3-astra, gpt-6.2-sol); aliases and other models are refused"
             )
     elif not isinstance(model, str) or not PINNED_ASTRA_RE.fullmatch(model):
         raise ValueError(
-            "model must be a pinned full Astra model ID (e.g. gpt-6.2-astra); "
+            "model must be a pinned full Astra model ID (e.g. gpt-6.3-astra, gpt-6.2-astra); "
             "aliases and non-Astra models are refused by the Codex reviewer helper"
         )
 
@@ -130,7 +130,7 @@ def prepare(record, record_path=None):
 
     effort = record["effort"]
     if effort not in EFFORTS:
-        raise ValueError("effort must be high, xhigh, or max (default reviewer rung is high)")
+        raise ValueError("effort must be medium, high, xhigh, or max (default reviewer rung is medium; high for silent-failure/plan critique)")
     user_approved_max = validate_bool(record, "user_approved_max", False)
     if effort == "max" and not user_approved_max:
         raise ValueError("effort 'max' is user-gated: set user_approved_max: true only after user approval")
@@ -159,6 +159,9 @@ def prepare(record, record_path=None):
     skip_git = validate_bool(record, "skip_git_repo_check", False)
     # Default True so ~/.codex/config.toml memories and desktop notify hooks never leak into headless reviews.
     ignore_user_config = validate_bool(record, "ignore_user_config", True)
+    # Default True on fresh read-only starts so ~/.codex/sessions/ does not accumulate one-shot rollouts;
+    # artifact_dir already captures events.jsonl and last.md. Pass ephemeral: false to keep a resumable rollout.
+    ephemeral = validate_bool(record, "ephemeral", action == "start")
 
     workspace = absolute_path(record["workspace"], "workspace")
     brief = absolute_path(record["brief"], "brief")
@@ -219,16 +222,24 @@ def prepare(record, record_path=None):
     argv = ["codex", "exec"]
     if action != "start":
         argv.append(action)
+    else:
+        # Dedicated flags on fresh local `codex exec` (0.179.0 rejects --no-subagents on resume/fork).
+        argv += ["-s", "read-only", "--no-subagents"]
     # Ignore execpolicy .rules so broad `allow` entries cannot run bare commands outside read-only.
     argv.append("--ignore-rules")
     if ignore_user_config:
         argv.append("--ignore-user-config")
+    if ephemeral:
+        argv.append("--ephemeral")
+    # Pass approval_policy="never" inside `exec` (top-level `-a never` does not propagate to `exec` in 0.179.0).
     argv += [
         "-m", model,
+        "-c", 'approval_policy="never"',
         "-c", f'model_reasoning_effort="{effort}"',
-        "-c", 'sandbox_mode="read-only"',
         "-c", f'web_search="{web_search}"',
     ]
+    if action != "start":
+        argv += ["-c", 'sandbox_mode="read-only"']
     if skip_git:
         argv.append("--skip-git-repo-check")
     for img_path in images:
@@ -399,11 +410,13 @@ def parse_events_file(events_path):
     turn_failed = False
     usage = None
     errors = []
+    warnings = []
     parse_errors = 0
     total_lines = 0
     command_failures = 0
     search_misses = 0
     web_search_count = 0
+    subagent_calls = 0
 
     for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
         line = raw.strip()
@@ -431,7 +444,10 @@ def parse_events_file(events_path):
                 errors.append(err.get("message", str(err)) if isinstance(err, dict) else str(err))
         elif etype == "error":
             msg = event.get("message") or str(event)
-            errors.append(msg)
+            if event.get("severity") == "warning":
+                warnings.append(msg)
+            else:
+                errors.append(msg)
         elif etype == "item.completed":
             item = event.get("item")
             if isinstance(item, dict):
@@ -449,6 +465,18 @@ def parse_events_file(events_path):
                             command_failures += 1
                 elif itype == "web_search":
                     web_search_count += 1
+                elif itype == "error":
+                    msg = item.get("message") or str(item)
+                    if item.get("severity") == "warning":
+                        warnings.append(msg)
+                    else:
+                        errors.append(msg)
+                elif itype in ("collab_tool_call", "subagent_call", "agent_call"):
+                    subagent_calls += 1
+                elif itype == "tool_call":
+                    tname = str(item.get("name") or item.get("tool_name") or "").lower()
+                    if any(tok in tname for tok in ("spawn_agent", "subagent", "collab")):
+                        subagent_calls += 1
 
     last_exists = last_path.is_file()
     last_text = last_path.read_text(encoding="utf-8", errors="replace") if last_exists else ""
@@ -456,6 +484,10 @@ def parse_events_file(events_path):
     # Codex 0.171+/0.172 leaves a 0-byte .last.md on SIGINT stop: require non-empty content AND turn.completed.
     complete = bool(turn_completed and not turn_failed and last_chars > 0)
     status_line = extract_status_line(last_text) if complete else None
+    audit_issues = []
+    if subagent_calls > 0:
+        audit_issues.append(f"read-only Codex leg spawned {subagent_calls} subagent/collab call(s)")
+    audit_ok = bool(complete and not audit_issues)
 
     summary = {
         "events": str(path),
@@ -469,11 +501,15 @@ def parse_events_file(events_path):
         "last_message": str(last_path) if last_exists else None,
         "last_message_chars": last_chars,
         "complete": complete,
+        "audit_ok": audit_ok,
+        "audit_issues": audit_issues,
         "status_line": status_line,
         "command_failures": command_failures,
         "search_misses": search_misses,
         "web_search_count": web_search_count,
+        "subagent_calls": subagent_calls,
         "usage": usage,
+        "warnings": warnings,
         "errors": errors,
     }
     if not complete:
@@ -558,7 +594,8 @@ def main():
         summaries = [parse_events_file(item) for item in args.paths]
         output = summaries[0] if len(summaries) == 1 else summaries
         print(json.dumps(output, indent=2))
-        sys.exit(0 if all(item.get("complete") for item in summaries) else 1)
+        ok = all(item.get("complete") and item.get("audit_ok") is not False for item in summaries)
+        sys.exit(0 if ok else 1)
 
     if len(args.paths) != 1:
         parser.error("provide exactly one JSON generation record or --parse <events.jsonl...>")

@@ -26,9 +26,9 @@ A write worker with `Bash` (especially `allow_git_commit: true`) can plant a nes
 1. **Verify SHAs first:** confirm `main` and the integration branch are still at their pre-dispatch SHAs.
 2. **Run `--check-worktree` BEFORE host builds or ANY `git` command inside a worker worktree** (`git status`, `git diff`, and `git worktree remove` all count):
    ```bash
-   python3 ~/.gemini/config/skills/gravity-orchestrator/scripts/dispatch_claude.py --check-worktree /abs/path/to/worktree-root
+   python3 ~/.gemini/config/skills/gravity-orchestrator/scripts/dispatch_claude.py --check-worktree --clean-cc-writes /abs/path/to/worktree-root
    ```
-   - **Exit `0`:** clean (if stderr notes untracked `.claude/.cc-writes`, delete or exclude it before staging).
+   - **Exit `0`:** clean (`--clean-cc-writes` safely removes root and nested untracked `.claude/.cc-writes` residue and empty parent `.claude/` dirs when no issues exist; without it, stderr notes any residue).
    - **Exit `1`:** `tampered:` (scope breach), `inspect (build-checkout):` (nested `.git` in `.build*/checkouts` or `SourcePackages/checkouts`), or `inspect:` (nested repo/submodule/active `config.worktree`). Re-run with `--ignore-build-checkouts` *only* when the sole findings are verified host SwiftPM/Xcode build checkouts. For any `tampered:` or other `inspect:` finding, run **no `git`** in that tree: copy only verified source edits and remove with authorized `git worktree remove --force <path>` from the lead checkout.
    - **Exit `2`:** usage error (passed a subdirectory instead of the worktree root).
 3. **Read the diff before running worker-modified code:** `--check-worktree` checks git metadata only — always read changed tests, build scripts, and hook scripts before executing them.
@@ -45,18 +45,18 @@ python3 -m unittest scripts.test_dispatch_claude scripts.test_dispatch_codex scr
 ```
 
 What the suite verifies:
-- **`test_dispatch_claude`:** JSON validation, alias/Haiku/bypass refusals, `user_approved_max`, **read-only `generation >= 3` cap (`allow_extra_review_round`)**, `read-only` & Seatbelt `workspace-write` argv/settings, `$GRAVITY_SCRATCH_DIR`, secret env scrubbing, sub-orchestrator pinning & `--parse` audit (`audit_ok`, `max_spawn_depth <= 1`, `local_bash` separation), **429 cooldown + OAuth `auth_error` detection & preflight**, `--cleanup-temps`, race safety, and `--check-worktree` against real linked worktrees.
-- **`test_dispatch_codex`:** strict `read-only`, `--ignore-rules --ignore-user-config`, `purpose` (`review`/`plan-critique`/`frontier-sweep` + `gpt-6.2-sol`), `user_approved_max`, **review `generation >= 3` cap (`allow_extra_review_round`)**, `images`, race/stdin safety, and `--parse` (`complete`, `web_search_count`, **`search_misses` vs `command_failures`**).
-- **`test_manifest`:** atomic `init`/`upsert`/`decision`/`pending`/`render`/`show`, monotonic counters, and plain-text `Resume pointers:`.
-- **`test_dispatch_wave`:** mixed Claude+Codex waves, concurrency cap ≤3, fail-closed prevalidation (invalid records, duplicate targets, cooldown, **expired Claude auth**), and **runtime Claude `auth_error` wave abort** (skipping queued Claude legs without disturbing Codex).
+- **`test_dispatch_claude`:** JSON validation, alias/Haiku/bypass refusals, `user_approved_max`, read-only `generation >= 3` cap (`allow_extra_review_round`), `read-only` & Seatbelt `workspace-write` argv/settings (`allow_local_binding`, `allow_local_ports`, `no_session_persistence`), `$GRAVITY_SCRATCH_DIR`, main-checkout brief leak warnings, secret env scrubbing, sub-orchestrator pinning & `--parse` audit (`audit_ok`, `max_spawn_depth <= 1`, `local_bash` separation), quota visibility (`seven_day`, `usage_scopes_at_limit`), model-scoped & global 429 cooldowns, `network_error`, OAuth `auth_error` detection & preflight, `--cleanup-temps`, race safety, and `--check-worktree` (`--clean-cc-writes` on root + nested residue) against real linked worktrees.
+- **`test_dispatch_codex`:** strict `-s read-only`, `-c approval_policy="never"`, `--no-subagents` (on `start` only), `--ignore-rules --ignore-user-config`, `ephemeral`, `purpose` (`review`/`plan-critique`/`frontier-sweep` + `gpt-6.3-astra` / `gpt-6.2-sol`), `user_approved_max`, review `generation >= 3` cap (`allow_extra_review_round`), `images`, race/stdin safety, and `--parse` (`complete`, `audit_ok`, `subagent_calls`, `warnings` vs `errors`, `web_search_count`, `search_misses` vs `command_failures`).
+- **`test_manifest`:** atomic `init`/`upsert`/`upsert-batch`/`sync-wave`/`decision`/`pending`/`render`/`show`, monotonic counters, and plain-text `Resume pointers:`.
+- **`test_dispatch_wave`:** mixed Claude+Codex waves, concurrency cap ≤3, fail-closed prevalidation (invalid records, duplicate targets, model-scoped cooldown, expired Claude auth), and runtime Claude `auth_error` / scoped `rate_limited` wave abort (skipping matching queued Claude legs without disturbing Codex).
 - **`test_skill_docs`:** frontmatter, **`SKILL.md` `< 12,000` chars**, **`references/*.md` `<= 3` files**, zero hardcoded `/Users/` or `/home/` paths, and all local links + `#heading` anchors resolve.
 
 ### Bounded live probes (CLI / transport changes only)
 Never spin up live paid worker turns for prose edits. Run bounded live probes on a scratch fixture outside production repos *only* when CLI flags, Seatbelt sandbox keys, or stream-json/JSONL transport change, verifying:
 1. `claude --version` / `claude auth status` and `codex --version` / `codex login status`.
 2. Read-only Opus `medium`, Fable `medium`, and Fable→Opus `Explore` audit (`complete: true`, `audit_ok: true`, `max_spawn_depth: 1`).
-3. Linked-worktree Opus `workspace-write` (`auto`, Seatbelt `observed_sandbox_enabled: true`, `$GRAVITY_SCRATCH_DIR` write, `--check-worktree` exit `0`, main checkout untouched).
-4. Read-only Codex Astra `high` review + Sol `high` `frontier-sweep` (`complete: true`, `web_search_count >= 1`, `command_failures: 0`), plus mixed `dispatch_wave.py --cleanup-temps`.
-5. Clean SIGINT stop (`complete: false`, partial artifacts preserved) and native `research` (`flash_lite`).
+3. Linked-worktree Opus `workspace-write` (`auto`, Seatbelt `observed_sandbox_enabled: true`, `$GRAVITY_SCRATCH_DIR` write, `--check-worktree --clean-cc-writes` exit `0`, main checkout untouched).
+4. Read-only Codex `gpt-6.3-astra` `medium` review (`stderr` clean of approval warnings, `audit_ok: true`, `subagent_calls: 0`) + `gpt-6.2-sol` `medium`/`high` `frontier-sweep` (`complete: true`, `web_search_count >= 1`, `command_failures: 0`), plus mixed `dispatch_wave.py --cleanup-temps`.
+5. Clean SIGINT stop (`complete: false`, partial artifacts preserved) and native `research` (`Gemini Helium (Medium)`).
 
 Record date, CLI versions, and requested vs observed outputs honestly; never claim live coverage from stub tests alone.

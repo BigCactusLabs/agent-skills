@@ -84,12 +84,17 @@ def prevalidate_wave(record_paths, ignore_cooldown=False):
         })
 
     if has_claude and not ignore_cooldown and not os.environ.get("GRAVITY_ORCH_IGNORE_COOLDOWN"):
-        active = dispatch_claude.read_active_cooldown()
-        if active is not None:
-            raise ValueError(
-                f"active Claude rate-limit cooldown until {active.get('resets_at')} "
-                f"({active.get('message', 'rate limited')}); pass --ignore-cooldown to override"
-            )
+        for spec in specs:
+            if spec["runner"] != "claude":
+                continue
+            active = dispatch_claude.read_active_cooldown(model=spec["model"])
+            if active is not None:
+                scope = active.get("scope", "all")
+                scope_note = f" ({scope})" if scope != "all" else ""
+                raise ValueError(
+                    f"active Claude{scope_note} rate-limit cooldown until {active.get('resets_at')} "
+                    f"({active.get('message', 'rate limited')}); pass --ignore-cooldown to override"
+                )
 
     if has_claude:
         auth_ok, auth_err = dispatch_claude.check_claude_auth()
@@ -105,6 +110,7 @@ def run_single_leg(
     proc_lock,
     stop_event,
     claude_auth_failed,
+    blocked_claude_scopes,
     ignore_cooldown=False,
     cleanup_temps=False,
 ):
@@ -133,6 +139,26 @@ def run_single_leg(
                 "error": "skipped: earlier Claude leg failed authentication (OAuth/session expired)",
             },
         }
+    if spec["runner"] == "claude":
+        fam = dispatch_claude.claude_model_family(spec["model"])
+        with proc_lock:
+            hit_scope = "all" if "all" in blocked_claude_scopes else (fam if fam in blocked_claude_scopes else None)
+        if hit_scope is not None:
+            return {
+                "record": str(spec["record_path"]),
+                "runner": spec["runner"],
+                "task": spec["task"],
+                "generation": spec["generation"],
+                "returncode": 1,
+                "receipt": None,
+                "summary": {
+                    "complete": False,
+                    "rate_limited": True,
+                    "rate_limit_scope": hit_scope,
+                    "audit_ok": False,
+                    "error": f"skipped: earlier Claude leg hit rate limit (scope={hit_scope})",
+                },
+            }
 
     child_env = None
     if spec["runner"] == "claude":
@@ -177,6 +203,10 @@ def run_single_leg(
         )
         if summary.get("auth_error"):
             claude_auth_failed.set()
+        if summary.get("rate_limited"):
+            scope = summary.get("rate_limit_scope") or "all"
+            with proc_lock:
+                blocked_claude_scopes.add(scope)
     else:
         summary = dispatch_codex.parse_events_file(spec["events"])
 
@@ -229,6 +259,7 @@ def main():
     proc_lock = threading.Lock()
     stop_event = threading.Event()
     claude_auth_failed = threading.Event()
+    blocked_claude_scopes = set()
 
     def forward_stop(signum, _frame):
         stop_event.set()
@@ -253,6 +284,7 @@ def main():
                     proc_lock,
                     stop_event,
                     claude_auth_failed,
+                    blocked_claude_scopes,
                     args.ignore_cooldown,
                     args.cleanup_temps,
                 ): idx
@@ -282,6 +314,9 @@ def main():
     }
     if claude_auth_failed.is_set():
         report["claude_auth_error"] = True
+    if blocked_claude_scopes:
+        report["claude_rate_limited"] = True
+        report["claude_rate_limit_scopes"] = sorted(blocked_claude_scopes)
     print(json.dumps(report, indent=2))
     sys.exit(0 if wave_ok else 1)
 

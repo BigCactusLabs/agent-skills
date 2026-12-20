@@ -89,13 +89,20 @@ if os.environ.get("STUB_AGENT_OVERRIDE"):
     }))
 if os.environ.get("STUB_RATE_LIMIT") == "1":
     resets = int(os.environ.get("STUB_RATE_LIMIT_RESETS_AT", "4102444800"))
+    rl_type = os.environ.get("STUB_RATE_LIMIT_TYPE", "five_hour")
+    rl_msg = os.environ.get("STUB_RATE_LIMIT_MSG", "You've hit your 5-hour limit · resets 2:40pm (America/New_York)")
+    fh_status = "rejected" if rl_type == "five_hour" else "allowed"
+    sd_status = "rejected" if rl_type == "seven_day" else "allowed"
     print(json.dumps({
         "type": "rate_limit_event",
         "rate_limit_info": {
             "status": "rejected",
             "resetsAt": resets,
-            "rateLimitType": "five_hour",
-            "unifiedWindows": {"five_hour": {"utilization": 1, "resetsAt": resets, "status": "rejected"}},
+            "rateLimitType": rl_type,
+            "unifiedWindows": {
+                "five_hour": {"utilization": 1 if fh_status == "rejected" else 0.2, "resetsAt": resets, "status": fh_status},
+                "seven_day": {"utilization": 1 if sd_status == "rejected" else 0.4, "resetsAt": resets, "status": sd_status},
+            },
         },
     }))
     print(json.dumps({
@@ -106,9 +113,42 @@ if os.environ.get("STUB_RATE_LIMIT") == "1":
         "api_error_type": "rate_limit_error",
         "api_error": "usage_limit_reached",
         "session_id": "12345678-1234-1234-1234-123456789abc",
-        "result": "You've hit your 5-hour limit · resets 2:40pm (America/New_York)",
+        "result": rl_msg,
         "num_turns": 1,
         "duration_ms": 350,
+        "total_cost_usd": 0,
+        "permission_denials": [],
+        "modelUsage": {},
+    }))
+    sys.exit(1)
+if os.environ.get("STUB_RATE_LIMIT_WARNING") == "1":
+    print(json.dumps({
+        "type": "rate_limit_event",
+        "rate_limit_info": {
+            "status": "allowed_warning",
+            "resetsAt": 4102444800,
+            "rateLimitType": "seven_day",
+            "utilization": 0.93,
+            "unifiedWindows": {
+                "five_hour": {"utilization": 0.89, "resetsAt": 4102444800, "status": "allowed"},
+                "seven_day": {"utilization": 0.93, "resetsAt": 4102444800, "status": "allowed_warning"},
+            },
+            "usageScopes": {
+                "others": {
+                    "fable_scope": {"utilization": 1, "resets_at": 4102444800, "at_limit": True}
+                }
+            },
+        },
+    }))
+if os.environ.get("STUB_NETWORK_ERROR") == "1":
+    print(json.dumps({
+        "type": "result",
+        "subtype": "success",
+        "is_error": True,
+        "session_id": "12345678-1234-1234-1234-123456789abc",
+        "result": "API Error: Connection dropped (ECONNRESET).",
+        "num_turns": 1,
+        "duration_ms": 500,
         "total_cost_usd": 0,
         "permission_denials": [],
         "modelUsage": {},
@@ -1048,6 +1088,170 @@ class DispatchClaudeTests(unittest.TestCase):
         self.assertFalse(data["audit_ok"])
         self.assertTrue(any("authentication failed" in issue for issue in data["audit_issues"]))
         self.assertIn("OAuth session expired", data["error"])
+
+    @unittest.skipUnless(shutil.which("git"), "needs git")
+    def test_allow_local_ports_no_session_persistence_and_main_checkout_brief_warning(self):
+        main, linked, _ = self.make_linked_worktree()
+        # Brief referencing main checkout emits a warning in receipt & dispatch.json, without blocking launch
+        leak_brief = self.root / "leak-brief.txt"
+        leak_brief.write_text(f"Read {main}/docs/spec.md and edit {linked}/app.py\nDONE\n", encoding="utf-8")
+        rec = {
+            **self.record,
+            "workspace": str(linked),
+            "brief": str(leak_brief),
+            "permission_mode": "workspace-write",
+            "allow_local_ports": [8000, 8080],
+            "no_session_persistence": True,
+        }
+        res = self.run_record(rec)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        receipt = json.loads(res.stdout)
+        self.assertTrue(any(str(main) in w for w in receipt.get("warnings", [])))
+        probe = self.probe()
+        self.assertIn("--no-session-persistence", probe["argv"])
+        self.assertEqual(probe["settings"]["sandbox"]["network"]["allowLocalPorts"], [8000, 8080])
+
+        # Clean brief referencing only worktree (even if worktree name shares main prefix) emits zero warnings
+        prefixed_wt = self.root / "main-repo-wt-clean"
+        self.assertEqual(self.git("-C", str(main), "worktree", "add", "-q", "-b", "clean-b", str(prefixed_wt)).returncode, 0)
+        ok_brief = self.root / "ok-brief.txt"
+        ok_brief.write_text(f"Edit {prefixed_wt}/app.py\nDONE\n", encoding="utf-8")
+        res_clean = self.run_record({**rec, "generation": 2, "workspace": str(prefixed_wt), "brief": str(ok_brief)})
+        self.assertEqual(res_clean.returncode, 0, res_clean.stderr)
+        self.assertNotIn("warnings", json.loads(res_clean.stdout))
+
+        # Default no_session_persistence: True on fresh single-leg read-only start; False on write/subagent/named/opt-out
+        res_ro_def = self.run_record({**self.record, "task": "RO-DEF", "generation": 1})
+        self.assertEqual(res_ro_def.returncode, 0, res_ro_def.stderr)
+        self.assertIn("--no-session-persistence", self.probe(1, task="RO-DEF")["argv"])
+
+        res_ro_persist = self.run_record({**self.record, "task": "RO-PERSIST", "generation": 1, "no_session_persistence": False})
+        self.assertEqual(res_ro_persist.returncode, 0, res_ro_persist.stderr)
+        self.assertNotIn("--no-session-persistence", self.probe(1, task="RO-PERSIST")["argv"])
+
+        res_ro_named = self.run_record({**self.record, "task": "RO-NAMED", "generation": 1, "session_name": "fable-plan"})
+        self.assertEqual(res_ro_named.returncode, 0, res_ro_named.stderr)
+        self.assertNotIn("--no-session-persistence", self.probe(1, task="RO-NAMED")["argv"])
+
+        res_ro_sub = self.run_record({
+            **self.record, "task": "RO-SUB", "generation": 1,
+            "model": "claude-fable-5-2", "allow_subagents": True, "subagent_model": "claude-opus-5-5",
+        })
+        self.assertEqual(res_ro_sub.returncode, 0, res_ro_sub.stderr)
+        self.assertNotIn("--no-session-persistence", self.probe(1, task="RO-SUB")["argv"])
+
+        rec_write_def = {k: v for k, v in rec.items() if k != "no_session_persistence"}
+        res_wr_def = self.run_record({**rec_write_def, "task": "WR-DEF", "generation": 1, "workspace": str(prefixed_wt), "brief": str(ok_brief)})
+        self.assertEqual(res_wr_def.returncode, 0, res_wr_def.stderr)
+        self.assertNotIn("--no-session-persistence", self.probe(1, task="WR-DEF")["argv"])
+
+        # Validation failures for allow_local_ports
+        for bad in (
+            {"allow_local_ports": [0]},
+            {"allow_local_ports": [True]},
+            {"allow_local_ports": ["8000"]},
+            {"allow_bash": False, "allow_local_ports": [8000]},
+        ):
+            with self.subTest(bad=bad):
+                self.assertEqual(self.run_record({**rec, "generation": 3, **bad}).returncode, 2)
+        self.assertEqual(self.run_record({**self.record, "generation": 3, "allow_local_ports": [8000]}).returncode, 2)
+
+    def test_quota_visibility_model_scoped_cooldown_and_network_error(self):
+        cooldown_path = self.root / "scoped-cooldown.json"
+        # 1) High utilization warning + usageScopes at_limit surfaced cleanly
+        res_warn = self.run_record(
+            {**self.record, "generation": 1},
+            env={**self.env, "STUB_RATE_LIMIT_WARNING": "1"},
+        )
+        self.assertEqual(res_warn.returncode, 0, res_warn.stderr)
+        p_warn = self.run_cmd([sys.executable, str(SCRIPT), "--parse", str(self.artifact("events.jsonl", 1))])
+        self.assertEqual(p_warn.returncode, 0, p_warn.stderr)
+        d_warn = json.loads(p_warn.stdout)
+        self.assertEqual(d_warn["five_hour_utilization"], 0.89)
+        self.assertEqual(d_warn["seven_day_utilization"], 0.93)
+        self.assertEqual(d_warn["rate_limit_status"], "allowed_warning")
+        self.assertEqual(len(d_warn["usage_scopes_at_limit"]), 1)
+        self.assertTrue(any("seven_day" in w for w in d_warn["audit_warnings"]))
+
+        # 2) Fable-specific rate limit writes a 'fable'-scoped cooldown that blocks Fable but NOT Opus
+        fable_env = {
+            **self.env,
+            "GRAVITY_ORCH_COOLDOWN_FILE": str(cooldown_path),
+            "STUB_RATE_LIMIT": "1",
+            "STUB_RATE_LIMIT_TYPE": "seven_day_fable",
+            "STUB_RATE_LIMIT_MSG": "You've reached your weekly Fable limit",
+        }
+        res_fable = self.run_record(
+            {**self.record, "task": "FABLE-CAP", "generation": 1, "model": "claude-fable-5-2"},
+            env=fable_env,
+        )
+        self.assertEqual(res_fable.returncode, 1)
+        p_fable = self.run_cmd(
+            [sys.executable, str(SCRIPT), "--parse", str(self.artifact("events.jsonl", 1, "FABLE-CAP"))],
+            env=fable_env,
+        )
+        self.assertEqual(p_fable.returncode, 1)
+        d_fable = json.loads(p_fable.stdout)
+        self.assertEqual(d_fable["rate_limit_scope"], "fable")
+
+        next_env = {**self.env, "GRAVITY_ORCH_COOLDOWN_FILE": str(cooldown_path)}
+        # Fable blocked
+        res_fable2 = self.run_record(
+            {**self.record, "task": "FABLE-CAP", "generation": 2, "model": "claude-fable-5-2"},
+            env=next_env,
+        )
+        self.assertEqual(res_fable2.returncode, 2)
+        self.assertIn("(fable)", res_fable2.stderr)
+        # Opus still allowed!
+        res_opus = self.run_record(
+            {**self.record, "task": "OPUS-OK", "generation": 1, "model": "claude-opus-5-5"},
+            env=next_env,
+        )
+        self.assertEqual(res_opus.returncode, 0, res_opus.stderr)
+
+        # 3) Network error classification (distinct from auth/rate-limit)
+        res_net = self.run_record(
+            {**self.record, "task": "NET-ERR", "generation": 1},
+            env={**self.env, "STUB_NETWORK_ERROR": "1"},
+        )
+        self.assertEqual(res_net.returncode, 1)
+        p_net = self.run_cmd([sys.executable, str(SCRIPT), "--parse", str(self.artifact("events.jsonl", 1, "NET-ERR"))])
+        self.assertEqual(p_net.returncode, 1)
+        d_net = json.loads(p_net.stdout)
+        self.assertTrue(d_net["network_error"])
+        self.assertFalse(d_net.get("rate_limited", False))
+        self.assertFalse(d_net.get("auth_error", False))
+
+    @unittest.skipUnless(shutil.which("git"), "needs git")
+    def test_check_worktree_clean_cc_writes_handles_nested_and_skips_tampered(self):
+        _, linked, _ = self.make_linked_worktree()
+        root_cc = linked / ".claude" / ".cc-writes"
+        nested_cc = linked / "sub" / "pkg" / ".claude" / ".cc-writes"
+        root_cc.mkdir(parents=True)
+        nested_cc.mkdir(parents=True)
+        (root_cc / "marker").write_text("x", encoding="utf-8")
+
+        # Note surfaces nested residue too
+        note = self.run_cmd([sys.executable, str(SCRIPT), "--check-worktree", str(linked)])
+        self.assertEqual(note.returncode, 0)
+        self.assertIn(".claude/.cc-writes", note.stderr)
+        self.assertIn("sub/pkg/.claude/.cc-writes", note.stderr)
+
+        # --clean-cc-writes removes both and empty parent .claude/ dirs
+        cleaned = self.run_cmd([sys.executable, str(SCRIPT), "--check-worktree", str(linked), "--clean-cc-writes"])
+        self.assertEqual(cleaned.returncode, 0, cleaned.stderr)
+        self.assertFalse(root_cc.exists())
+        self.assertFalse((linked / ".claude").exists())
+        self.assertFalse(nested_cc.exists())
+        self.assertFalse((linked / "sub" / "pkg" / ".claude").exists())
+        self.assertIn("cleaned", cleaned.stderr)
+
+        # Refuses to clean when worktree has a real problem (nested .git)
+        root_cc.mkdir(parents=True)
+        (linked / "evil" / ".git").mkdir(parents=True)
+        dirty = self.run_cmd([sys.executable, str(SCRIPT), "--check-worktree", str(linked), "--clean-cc-writes"])
+        self.assertEqual(dirty.returncode, 1)
+        self.assertTrue(root_cc.exists())
 
 
 if __name__ == "__main__":

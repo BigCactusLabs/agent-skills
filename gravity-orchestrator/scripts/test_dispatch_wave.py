@@ -72,7 +72,7 @@ class DispatchWaveTests(unittest.TestCase):
             "workspace": str(self.workspace),
             "brief": str(self.brief),
             "artifact_dir": str(self.root / "artifacts"),
-            "model": "gpt-6.2-astra",
+            "model": "gpt-6.3-astra",
             "effort": "high",
             "permission_mode": "read-only",
         }
@@ -157,6 +157,57 @@ class DispatchWaveTests(unittest.TestCase):
         self.assertTrue(report["legs"][1]["summary"]["auth_error"])
         self.assertIn("skipped", report["legs"][1]["summary"]["error"])
         self.assertFalse((self.root / "artifacts" / "CLAUDE-2.g1.dispatch.json").exists())
+        self.assertTrue(report["legs"][2]["summary"]["complete"])
+
+    def test_runtime_claude_rate_limit_aborts_matching_scope_without_blocking_codex(self):
+        # 1) Global 5-hour rate limit aborts queued Claude legs but lets Codex finish
+        c1 = self.write_rec("rl1.run.json", self.claude_rec("RL-CLAUDE-1", 1))
+        c2 = self.write_rec("rl2.run.json", self.claude_rec("RL-CLAUDE-2", 1))
+        a1 = self.write_rec("rla.run.json", self.astra_rec("RL-CODEX-1", 1))
+        cd_file = self.root / "wave-rl-cooldown.json"
+        res = self.run_wave(
+            "--max-concurrency", "1",
+            str(c1), str(c2), str(a1),
+            env={
+                **self.env,
+                "GRAVITY_ORCH_COOLDOWN_FILE": str(cd_file),
+                "STUB_RATE_LIMIT": "1",
+            },
+        )
+        self.assertEqual(res.returncode, 1)
+        report = json.loads(res.stdout)
+        self.assertFalse(report["wave_ok"])
+        self.assertTrue(report["claude_rate_limited"])
+        self.assertEqual(report["claude_rate_limit_scopes"], ["all"])
+        self.assertEqual(report["completed"], 1)
+        self.assertEqual(report["failed"], 2)
+        self.assertTrue(report["legs"][0]["summary"]["rate_limited"])
+        self.assertTrue(report["legs"][1]["summary"]["rate_limited"])
+        self.assertIn("skipped", report["legs"][1]["summary"]["error"])
+        self.assertFalse((self.root / "artifacts" / "RL-CLAUDE-2.g1.dispatch.json").exists())
+        self.assertTrue(report["legs"][2]["summary"]["complete"])
+
+    def test_runtime_fable_scoped_rate_limit_skips_fable_only(self):
+        f1 = self.write_rec("f1.run.json", {**self.claude_rec("FABLE-1", 1), "model": "claude-fable-5-2"})
+        f2 = self.write_rec("f2.run.json", {**self.claude_rec("FABLE-2", 1), "model": "claude-fable-5-2"})
+        a1 = self.write_rec("a1.run.json", self.astra_rec("CODEX-OK", 1))
+        cd_file = self.root / "wave-fable-cooldown.json"
+        res = self.run_wave(
+            "--max-concurrency", "1",
+            str(f1), str(f2), str(a1),
+            env={
+                **self.env,
+                "GRAVITY_ORCH_COOLDOWN_FILE": str(cd_file),
+                "STUB_RATE_LIMIT": "1",
+                "STUB_RATE_LIMIT_TYPE": "seven_day_fable",
+                "STUB_RATE_LIMIT_MSG": "You've reached your weekly Fable limit",
+            },
+        )
+        self.assertEqual(res.returncode, 1)
+        report = json.loads(res.stdout)
+        self.assertEqual(report["claude_rate_limit_scopes"], ["fable"])
+        self.assertFalse((self.root / "artifacts" / "FABLE-2.g1.dispatch.json").exists())
+        self.assertIn("scope=fable", report["legs"][1]["summary"]["error"])
         self.assertTrue(report["legs"][2]["summary"]["complete"])
 
 

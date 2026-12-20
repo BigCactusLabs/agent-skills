@@ -50,6 +50,11 @@ else:
     if os.environ.get("STUB_WEB_SEARCHES"):
         for idx in range(int(os.environ["STUB_WEB_SEARCHES"])):
             print(json.dumps({"type": "item.completed", "item": {"type": "web_search", "id": f"ws_{idx}"}}))
+    if os.environ.get("STUB_WARNING_EVENT"):
+        print(json.dumps({"type": "error", "severity": "warning", "message": os.environ["STUB_WARNING_EVENT"]}))
+        print(json.dumps({"type": "item.completed", "item": {"type": "error", "severity": "warning", "message": "item warning"}}))
+    if os.environ.get("STUB_SUBAGENT_CALL") == "1":
+        print(json.dumps({"type": "item.completed", "item": {"type": "collab_tool_call", "id": "sub_1"}}))
     print(json.dumps({"type": "turn.completed", "usage": {"input_tokens": 420, "cached_input_tokens": 100, "output_tokens": 55}}))
     print("stub codex stderr", file=sys.stderr)
     sys.exit(int(os.environ.get("STUB_WORKER_EXIT", "0")))
@@ -87,8 +92,8 @@ class DispatchAstraTests(unittest.TestCase):
             "workspace": str(self.workspace),
             "brief": str(self.brief),
             "artifact_dir": str(self.root / "artifacts"),
-            "model": "gpt-6.2-astra",
-            "effort": "high",
+            "model": "gpt-6.3-astra",
+            "effort": "medium",
             "permission_mode": "read-only",
         }
 
@@ -117,7 +122,7 @@ class DispatchAstraTests(unittest.TestCase):
         lines = self.artifact("events.jsonl", gen, task).read_text(encoding="utf-8").splitlines()
         return next(ev for ev in map(json.loads, lines) if ev["type"] == "probe")
 
-    def test_start_pins_astra_high_read_only_and_ignore_rules(self):
+    def test_start_pins_astra_medium_read_only_and_ignore_rules(self):
         res = self.run_record()
         self.assertEqual(res.returncode, 0, res.stderr)
         receipt = json.loads(res.stdout)
@@ -132,13 +137,18 @@ class DispatchAstraTests(unittest.TestCase):
         self.assertIsNone(dispatch["runtime_model"])
         self.assertIsNone(dispatch["runtime_effort"])
         argv = probe["argv"]
-        self.assertEqual(argv[:3], ["exec", "--ignore-rules", "--ignore-user-config"])
-        self.assertEqual(argv[argv.index("-m") + 1], "gpt-6.2-astra")
-        self.assertIn('model_reasoning_effort="high"', argv)
-        self.assertIn('sandbox_mode="read-only"', argv)
+        self.assertEqual(
+            argv[:6],
+            ["exec", "-s", "read-only", "--no-subagents", "--ignore-rules", "--ignore-user-config"],
+        )
+        self.assertEqual(argv[argv.index("-m") + 1], "gpt-6.3-astra")
+        self.assertIn('approval_policy="never"', argv)
+        self.assertIn('model_reasoning_effort="medium"', argv)
+        self.assertNotIn('sandbox_mode="read-only"', argv)
         self.assertIn('web_search="disabled"', argv)
         self.assertIn("--json", argv)
         self.assertEqual(argv[-1], "-")
+        self.assertIn("--ephemeral", argv)
         self.assertNotIn("--dangerously-bypass-approvals-and-sandbox", argv)
         self.assertNotIn("--add-dir", argv)
         self.assertEqual(self.artifact("last.md").read_text(encoding="utf-8"), "No blocking findings.\nDONE\n")
@@ -160,13 +170,15 @@ class DispatchAstraTests(unittest.TestCase):
                 self.assertFalse((self.root / "artifacts").exists())
 
     def test_effort_rungs_and_user_gated_max(self):
-        for bad in ("none", "minimal", "low", "medium", "ultra", "persistent"):
+        for bad in ("none", "minimal", "low", "ultra", "persistent"):
             with self.subTest(effort=bad):
                 self.assertEqual(self.run_record({**self.record, "effort": bad}).returncode, 2)
 
-        # xhigh allowed as retry rung
-        self.assertEqual(self.run_record({**self.record, "generation": 1, "effort": "xhigh"}).returncode, 0)
-        self.assertIn('model_reasoning_effort="xhigh"', self.probe(1)["argv"])
+        # high allowed as step-up rung; xhigh allowed as rare explicit escalation
+        self.assertEqual(self.run_record({**self.record, "generation": 1, "effort": "high"}).returncode, 0)
+        self.assertIn('model_reasoning_effort="high"', self.probe(1)["argv"])
+        self.assertEqual(self.run_record({**self.record, "task": "ESCALATE-XHIGH", "generation": 1, "effort": "xhigh"}).returncode, 0)
+        self.assertIn('model_reasoning_effort="xhigh"', self.probe(1, task="ESCALATE-XHIGH")["argv"])
 
         # max refused without explicit approval
         res = self.run_record({**self.record, "generation": 2, "effort": "max"})
@@ -195,6 +207,10 @@ class DispatchAstraTests(unittest.TestCase):
             self.assertEqual(res.returncode, 0, res.stderr)
             argv = self.probe(gen)["argv"]
             self.assertEqual(argv[:3], ["exec", action, "--ignore-rules"])
+            self.assertNotIn("--no-subagents", argv)
+            self.assertNotIn("-s", argv)
+            self.assertNotIn("--ephemeral", argv)
+            self.assertIn('approval_policy="never"', argv)
             self.assertIn('sandbox_mode="read-only"', argv)
             self.assertEqual(argv[-2:], [THREAD_ID, "-"])
         self.assertEqual(self.artifact("last.md", 1).read_bytes(), gen1)
@@ -208,10 +224,12 @@ class DispatchAstraTests(unittest.TestCase):
             "output_schema": str(schema),
             "skip_git_repo_check": True,
             "ignore_user_config": True,
+            "ephemeral": False,
         })
         self.assertEqual(res.returncode, 0, res.stderr)
         argv = self.probe()["argv"]
         self.assertIn("--ignore-user-config", argv)
+        self.assertNotIn("--ephemeral", argv)
         self.assertIn("--skip-git-repo-check", argv)
         self.assertIn('web_search="cached"', argv)
         self.assertEqual(argv[argv.index("--output-schema") + 1], str(schema))
@@ -394,6 +412,36 @@ class DispatchAstraTests(unittest.TestCase):
         data = json.loads(parsed.stdout)
         self.assertEqual(data["search_misses"], 6)
         self.assertEqual(data["command_failures"], 4)
+
+    def test_parse_separates_warnings_and_audits_subagent_calls(self):
+        # 1) Warning events do not populate errors or fail audit
+        r1 = self.run_record(
+            {**self.record, "generation": 1},
+            env={**self.env, "STUB_WARNING_EVENT": "legacy config notice"},
+        )
+        self.assertEqual(r1.returncode, 0, r1.stderr)
+        p1 = self.run_cmd([sys.executable, str(SCRIPT), "--parse", str(self.artifact("events.jsonl", 1))])
+        self.assertEqual(p1.returncode, 0, p1.stderr)
+        d1 = json.loads(p1.stdout)
+        self.assertTrue(d1["complete"])
+        self.assertTrue(d1["audit_ok"])
+        self.assertEqual(d1["errors"], [])
+        self.assertEqual(d1["warnings"], ["legacy config notice", "item warning"])
+        self.assertEqual(d1["subagent_calls"], 0)
+
+        # 2) Subagent/collab tool call on read-only leg fails audit_ok and exits 1
+        r2 = self.run_record(
+            {**self.record, "generation": 2},
+            env={**self.env, "STUB_SUBAGENT_CALL": "1"},
+        )
+        self.assertEqual(r2.returncode, 0, r2.stderr)
+        p2 = self.run_cmd([sys.executable, str(SCRIPT), "--parse", str(self.artifact("events.jsonl", 2))])
+        self.assertEqual(p2.returncode, 1)
+        d2 = json.loads(p2.stdout)
+        self.assertTrue(d2["complete"])
+        self.assertFalse(d2["audit_ok"])
+        self.assertEqual(d2["subagent_calls"], 1)
+        self.assertTrue(any("subagent" in issue for issue in d2["audit_issues"]))
 
 
 if __name__ == "__main__":
