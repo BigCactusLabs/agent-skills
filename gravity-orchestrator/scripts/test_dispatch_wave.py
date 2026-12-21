@@ -58,7 +58,7 @@ class DispatchWaveTests(unittest.TestCase):
             "workspace": str(self.workspace),
             "brief": str(self.brief),
             "artifact_dir": str(self.root / "artifacts"),
-            "model": "claude-opus-5-5",
+            "model": "claude-opus-5-6",
             "effort": "medium",
             "permission_mode": "read-only",
         }

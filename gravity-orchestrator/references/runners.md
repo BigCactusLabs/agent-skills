@@ -2,7 +2,7 @@
 
 Read before the first headless dispatch or native subagent wave in a session. Every headless Claude or Codex run goes through `scripts/dispatch_claude.py`, `scripts/dispatch_codex.py`, or `scripts/dispatch_wave.py` — never bare `claude -p` or `codex exec`. Run `--help` on any script for full CLI flags; invalid records exit `2` synchronously with exact field errors before creating artifacts.
 
-*Verified locally on `claude-code 2.1.353`, `codex-cli 0.179.0`, and `agy 1.6.1`.*
+*Verified locally on `claude-code 2.1.354`, `codex-cli 0.179.0`, and `agy 1.6.1`.*
 
 ## Headless Claude (`scripts/dispatch_claude.py`)
 
@@ -23,12 +23,12 @@ Write fresh records under `<scratchpad>/<task>.g<gen>.run.json` (never reuse a g
   "workspace": "/abs/path/to/repo",
   "brief": "/abs/scratch/auth-review.g1.brief.txt",
   "artifact_dir": "/abs/scratch/artifacts",
-  "model": "claude-opus-5-5",
+  "model": "claude-opus-5-6",
   "effort": "medium",
   "permission_mode": "read-only"
 }
 ```
-For Fable thought-partnering or pre-execution multi-PR plan review, set `"model": "claude-fable-5-2"`, `"effort": "medium"` (or `"high"` for entangled plans). For a **read-only multi-angle audit sub-orchestrator** (1 wake-up), add `"allow_subagents": true, "subagent_model": "claude-opus-5-5"` and instruct Fable to spawn `Explore` leaves only (mechanically non-recursive).
+For Fable thought-partnering or pre-execution multi-PR plan review, set `"model": "claude-fable-5-2"`, `"effort": "medium"` (or `"high"` for entangled plans). For a **read-only multi-angle audit sub-orchestrator** (1 wake-up), add `"allow_subagents": true, "subagent_model": "claude-opus-5-6"` and instruct Fable to spawn `Explore` leaves only (mechanically non-recursive).
 
 **2. Linked-worktree write (Opus React/UI or scoped edits):**
 ```json
@@ -40,7 +40,7 @@ For Fable thought-partnering or pre-execution multi-PR plan review, set `"model"
   "workspace": "/abs/path/to/repo-wt-settings-panel-ui",
   "brief": "/abs/scratch/settings-panel-ui.g1.brief.txt",
   "artifact_dir": "/abs/scratch/artifacts",
-  "model": "claude-opus-5-5",
+  "model": "claude-opus-5-6",
   "effort": "xhigh",
   "permission_mode": "workspace-write",
   "write_mode": "auto",
@@ -149,8 +149,8 @@ python3 ~/.gemini/config/skills/gravity-orchestrator/scripts/dispatch_wave.py --
 | Cheap mechanical check + passes latitude test | `Gemini Helium (High)` (`Gemini Helium (Medium)` for read-only recon) | `Gemini Helium (XHigh)` |
 | Clear-scope build with tests / build catcher | `Gemini Helium (XHigh)` or Opus `medium` | `Gemini Neon (High)` or Opus `high` |
 | Bugfix, edge-case verification, or deep review | Opus `high`, `Gemini Neon (High)`, or `gpt-6.3-astra` `medium` → `high` (Claude diffs) | Opus `xhigh`, `inherit` (`Neon XHigh`), or Lead adjudication past Astra `high` |
-| React / UI / interaction taste | Headless `claude-opus-5-5` `xhigh` | One Opus `xhigh` retry after premise fix, then Lead decides |
-| Silent-failure domain (persistence, concurrency, security, finality, live writes) | Strong builder (`Opus high`/`xhigh` or `Gemini Neon (High)`) + mandatory cross-family review (`claude-opus-5-5` `medium`/`high` or `gpt-6.3-astra` `high`) | Step up rung (`Opus xhigh` / `inherit`); Lead owns contract & final ruling |
+| React / UI / interaction taste | Headless `claude-opus-5-6` `xhigh` | One Opus `xhigh` retry after premise fix, then Lead decides |
+| Silent-failure domain (persistence, concurrency, security, finality, live writes) | Strong builder (`Opus high`/`xhigh` or `Gemini Neon (High)`) + mandatory cross-family review (`claude-opus-5-6` `medium`/`high` or `gpt-6.3-astra` `high`) | Step up rung (`Opus xhigh` / `inherit`); Lead owns contract & final ruling |
 | Architecture framing, tradeoffs, multi-PR plans | Headless `claude-fable-5-2` `medium` (or `high`); `gpt-6.3-astra` `high` on Claude 429 | Lead synthesizes and decides |
 
 ### Scratchpad layout (full orchestration)

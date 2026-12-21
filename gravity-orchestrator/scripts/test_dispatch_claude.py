@@ -271,7 +271,7 @@ class DispatchClaudeTests(unittest.TestCase):
             "workspace": str(self.workspace),
             "brief": str(self.brief),
             "artifact_dir": str(self.root / "artifacts"),
-            "model": "claude-opus-5-5",
+            "model": "claude-opus-5-6",
             "effort": "medium",
             "permission_mode": "read-only",
         }
@@ -358,7 +358,7 @@ class DispatchClaudeTests(unittest.TestCase):
             "--verbose",
         ):
             self.assertIn(expected, argv)
-        self.assertEqual(argv[argv.index("--model") + 1], "claude-opus-5-5")
+        self.assertEqual(argv[argv.index("--model") + 1], "claude-opus-5-6")
         self.assertEqual(argv[argv.index("--effort") + 1], "medium")
         self.assertEqual(argv[argv.index("--tools") + 1], "Read,Grep,Glob")
         self.assertEqual(argv[argv.index("--allowedTools") + 1], "Read,Grep,Glob")
@@ -659,7 +659,7 @@ class DispatchClaudeTests(unittest.TestCase):
         data = json.loads(res.stdout)
         self.assertTrue(data["complete"])
         self.assertEqual(data["session_id"], SESSION_ID)
-        self.assertEqual(data["observed_model"], "claude-opus-5-5")
+        self.assertEqual(data["observed_model"], "claude-opus-5-6")
         self.assertEqual(data["observed_effort"], "unknown")
         self.assertEqual(data["observed_permission_mode"], "dontAsk")
         self.assertFalse(data["observed_sandbox_enabled"])
@@ -749,7 +749,7 @@ class DispatchClaudeTests(unittest.TestCase):
             {"allow_subagents": True},
             {"allow_subagents": True, "subagent_model": "opus"},
             {"allow_subagents": True, "subagent_model": "claude-haiku-5-5"},
-            {"subagent_model": "claude-opus-5-5"},
+            {"subagent_model": "claude-opus-5-6"},
             {"forward_subagent_text": True},
             {"session_name": "../bad"},
             {"session_name": "-leading-dash"},
@@ -760,14 +760,14 @@ class DispatchClaudeTests(unittest.TestCase):
                 self.assertEqual(res.returncode, 2)
                 self.assertFalse((self.root / "artifacts").exists())
 
-        # 2) Read-only Fable 5.2 sub-orchestrator spawning Opus 5.5 subagents + named session
+        # 2) Read-only Fable 5.2 sub-orchestrator spawning Opus 5.6 subagents + named session
         ro_orch = {
             **self.record,
             "generation": 1,
             "model": "claude-fable-5-2",
             "effort": "medium",
             "allow_subagents": True,
-            "subagent_model": "claude-opus-5-5",
+            "subagent_model": "claude-opus-5-6",
             "forward_subagent_text": True,
             "session_name": "media/plan",
         }
@@ -780,21 +780,21 @@ class DispatchClaudeTests(unittest.TestCase):
         self.assertEqual(argv1[argv1.index("--allowedTools") + 1], "Read,Grep,Glob,Agent")
         self.assertIn("--forward-subagent-text", argv1)
         self.assertEqual(argv1[argv1.index("-n") + 1], "media/plan")
-        self.assertEqual(probe1["subagent_model_env"], "claude-opus-5-5")
+        self.assertEqual(probe1["subagent_model_env"], "claude-opus-5-6")
         dispatch1 = json.loads(self.artifact("dispatch.json", 1).read_text(encoding="utf-8"))
         self.assertTrue(dispatch1["allow_subagents"])
-        self.assertEqual(dispatch1["subagent_model"], "claude-opus-5-5")
+        self.assertEqual(dispatch1["subagent_model"], "claude-opus-5-6")
 
         parsed = self.run_cmd([sys.executable, str(SCRIPT), "--parse", str(self.artifact("events.jsonl", 1))])
         self.assertEqual(parsed.returncode, 0, parsed.stderr)
         pdata = json.loads(parsed.stdout)
         self.assertTrue(pdata["audit_ok"])
         self.assertEqual(pdata["audit_issues"], [])
-        self.assertEqual(pdata["expected_models"], ["claude-fable-5-2", "claude-opus-5-5"])
+        self.assertEqual(pdata["expected_models"], ["claude-fable-5-2", "claude-opus-5-6"])
         self.assertEqual(pdata["unexpected_models"], [])
         self.assertEqual(pdata["subagent_tasks_started"], 2)
         self.assertEqual(pdata["subagent_tasks_completed"], 2)
-        self.assertEqual(pdata["model_usage_keys"], ["claude-fable-5-2", "claude-opus-5-5"])
+        self.assertEqual(pdata["model_usage_keys"], ["claude-fable-5-2", "claude-opus-5-6"])
 
         # 3) Linked-worktree workspace-write Fable sub-orchestrator + deny_read sibling walling
         _, linked, _ = self.make_linked_worktree()
@@ -808,7 +808,7 @@ class DispatchClaudeTests(unittest.TestCase):
             "effort": "high",
             "permission_mode": "workspace-write",
             "allow_subagents": True,
-            "subagent_model": "claude-opus-5-5",
+            "subagent_model": "claude-opus-5-6",
             "deny_read": [str(sibling_wt)],
             "session_name": "app/permission-stop-feedback",
         }
@@ -819,7 +819,7 @@ class DispatchClaudeTests(unittest.TestCase):
         self.assertEqual(argv2[argv2.index("--tools") + 1], "Read,Edit,Write,Grep,Glob,Bash,Agent")
         self.assertEqual(argv2[argv2.index("--allowedTools") + 1], "Read,Edit,Write,Grep,Glob,Agent")
         self.assertEqual(argv2[argv2.index("-n") + 1], "app/permission-stop-feedback")
-        self.assertEqual(probe2["subagent_model_env"], "claude-opus-5-5")
+        self.assertEqual(probe2["subagent_model_env"], "claude-opus-5-6")
         self.assertEqual(probe2["leaked_secrets"], [])
         self.assertTrue(probe2["settings"]["sandbox"]["enabled"])
         self.assertIn(str(sibling_wt), probe2["settings"]["sandbox"]["filesystem"]["denyRead"])
@@ -960,7 +960,7 @@ class DispatchClaudeTests(unittest.TestCase):
             "generation": 1,
             "model": "claude-fable-5-2",
             "allow_subagents": True,
-            "subagent_model": "claude-opus-5-5",
+            "subagent_model": "claude-opus-5-6",
         }
         # 1) 0 spawned leaves emits audit_warning, sets CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0
         res1 = self.run_record(ro_orch)
@@ -1135,7 +1135,7 @@ class DispatchClaudeTests(unittest.TestCase):
 
         res_ro_sub = self.run_record({
             **self.record, "task": "RO-SUB", "generation": 1,
-            "model": "claude-fable-5-2", "allow_subagents": True, "subagent_model": "claude-opus-5-5",
+            "model": "claude-fable-5-2", "allow_subagents": True, "subagent_model": "claude-opus-5-6",
         })
         self.assertEqual(res_ro_sub.returncode, 0, res_ro_sub.stderr)
         self.assertNotIn("--no-session-persistence", self.probe(1, task="RO-SUB")["argv"])
@@ -1204,7 +1204,7 @@ class DispatchClaudeTests(unittest.TestCase):
         self.assertIn("(fable)", res_fable2.stderr)
         # Opus still allowed!
         res_opus = self.run_record(
-            {**self.record, "task": "OPUS-OK", "generation": 1, "model": "claude-opus-5-5"},
+            {**self.record, "task": "OPUS-OK", "generation": 1, "model": "claude-opus-5-6"},
             env=next_env,
         )
         self.assertEqual(res_opus.returncode, 0, res_opus.stderr)

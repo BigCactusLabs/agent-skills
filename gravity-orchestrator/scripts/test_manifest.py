@@ -150,7 +150,7 @@ class ManifestTests(unittest.TestCase):
         # sync-wave ingests a dispatch_wave report in one call (enriches from sibling .run.json)
         rec_file = self.scratch / "W1.g1.run.json"
         rec_file.write_text(json.dumps({
-            "task": "W1", "model": "claude-opus-5-5", "effort": "xhigh", "workspace": "/tmp/wt-w1",
+            "task": "W1", "model": "claude-opus-5-6", "effort": "xhigh", "workspace": "/tmp/wt-w1",
         }), encoding="utf-8")
         wave_report = {
             "wave_ok": False,
@@ -189,7 +189,7 @@ class ManifestTests(unittest.TestCase):
         doc2 = json.loads((self.scratch / "manifest.json").read_text(encoding="utf-8"))
         self.assertEqual(doc2["tasks"]["W1"]["turn_state"], "done")
         self.assertEqual(doc2["tasks"]["W1"]["workspace"], "/tmp/wt-w1")
-        self.assertEqual(doc2["tasks"]["W1"]["requested_model_effort"], "claude-opus-5-5 (xhigh)")
+        self.assertEqual(doc2["tasks"]["W1"]["requested_model_effort"], "claude-opus-5-6 (xhigh)")
         self.assertEqual(doc2["tasks"]["W1"]["repair_count"], 1)
         self.assertEqual(doc2["tasks"]["W2"]["attention"], "needs-you")
         self.assertEqual(doc2["tasks"]["W3-REV"]["turn_state"], "failed")

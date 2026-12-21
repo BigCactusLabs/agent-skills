@@ -45,10 +45,10 @@ Drop diff-review boilerplate. Use the standing read-only clauses (*adversarial &
 4. Name the single cheapest experiment/check that would change its assessment.
 5. Separate verified file facts from hypotheses.
 
-### Read-only audit sub-orchestrator brief (`claude-fable-5-2` → `claude-opus-5-5`)
-Use `"permission_mode": "read-only"`, `"allow_subagents": true`, `"subagent_model": "claude-opus-5-5"`. Replace the leaf role line with:
+### Read-only audit sub-orchestrator brief (`claude-fable-5-2` → `claude-opus-5-6`)
+Use `"permission_mode": "read-only"`, `"allow_subagents": true`, `"subagent_model": "claude-opus-5-6"`. Replace the leaf role line with:
 - `Quiet Sub-Orchestrator (Level 2). Hold your turn open across internal recon and wake the Lead ONCE with your synthesized report.`
-- `Spawn Level-3 Explore leaves only (≤4 concurrent in ONE foreground tool turn — never run_in_background with a holding reply; never recurse; --parse audits max_spawn_depth <= 1). NEVER pass a model parameter on Agent calls — omit model so CLAUDE_CODE_SUBAGENT_MODEL pins every leaf to claude-opus-5-5 (--parse fails audit_ok: false on any override). Do not work solo when fan-out was assigned.`
+- `Spawn Level-3 Explore leaves only (≤4 concurrent in ONE foreground tool turn — never run_in_background with a holding reply; never recurse; --parse audits max_spawn_depth <= 1). NEVER pass a model parameter on Agent calls — omit model so CLAUDE_CODE_SUBAGENT_MODEL pins every leaf to claude-opus-5-6 (--parse fails audit_ok: false on any override). Do not work solo when fan-out was assigned.`
 
 ## Before implementation (silent-failure domains)
 

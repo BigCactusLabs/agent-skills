@@ -154,7 +154,7 @@ class DispatchAstraTests(unittest.TestCase):
         self.assertEqual(self.artifact("last.md").read_text(encoding="utf-8"), "No blocking findings.\nDONE\n")
 
     def test_non_astra_models_and_aliases_refused(self):
-        for bad in ("astra", "gpt-6.2-sol", "gpt-6-luna", "gpt-6.1-terra", "claude-opus-5-5", ""):
+        for bad in ("astra", "gpt-6.2-sol", "gpt-6-luna", "gpt-6.1-terra", "claude-opus-5-6", ""):
             with self.subTest(model=bad):
                 res = self.run_record({**self.record, "model": bad})
                 self.assertEqual(res.returncode, 2)

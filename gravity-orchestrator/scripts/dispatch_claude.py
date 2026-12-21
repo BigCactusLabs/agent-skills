@@ -589,7 +589,7 @@ def prepare(record, record_path=None):
     model = record["model"]
     if not isinstance(model, str) or not PINNED_MODEL_RE.fullmatch(model):
         raise ValueError(
-            "model must be a pinned full Claude model ID (e.g. claude-opus-5-5, claude-fable-5-2); "
+            "model must be a pinned full Claude model ID (e.g. claude-opus-5-6, claude-fable-5-2); "
             "aliases and Haiku are refused"
         )
 
@@ -652,7 +652,7 @@ def prepare(record, record_path=None):
         if not isinstance(subagent_model, str) or not PINNED_MODEL_RE.fullmatch(subagent_model):
             raise ValueError(
                 "allow_subagents requires subagent_model to be a pinned full Claude model ID "
-                "(e.g. claude-opus-5-5); aliases and Haiku are refused"
+                "(e.g. claude-opus-5-6); aliases and Haiku are refused"
             )
         forward_subagent_text = validate_bool(record, "forward_subagent_text", False)
     else:
