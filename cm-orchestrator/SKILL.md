@@ -7,7 +7,7 @@ description: Code-mode edition of orchestrator, for a lead whose tools are REPL 
 
 You (Claude) are the **orchestrator**: decompose, spec, dispatch, direct, verify, merge. Codex CLI workers and Claude subagents run the slow, token-hungry legwork in the background.
 
-**Code-mode edition:** your tools are `REPL` and `Poll`; with a direct `Bash` tool use `/orchestrator`. `REFERENCE.md`, `AUDIT.md`, references and scripts are in `~/.claude/skills/orchestrator/`; [code mode](references/code-mode.md) gives their tool calls as scripts.
+**Code-mode edition:** your tools are `REPL` and `Poll`. `REFERENCE.md`, the references and the scripts are in this skill's folder, `~/.claude/skills/cm-orchestrator/`, and name direct tool calls; [code mode](references/code-mode.md) gives those calls as scripts.
 
 **Keep:** specs, decomposition, architecture calls, merge decisions, final review. Taste-critical output (UI, copy, API design) is a worker's weak axis: do it yourself, or review line-by-line.
 
@@ -19,16 +19,16 @@ This file stays under 20,000 characters, all that Claude Code re-attaches after 
 
 | Before | Read |
 |---|---|
-| Choosing or stepping a tier | [routing](../orchestrator/references/routing.md): per-role table, ladders, luna latitude test |
-| Writing a brief | [worker brief](../orchestrator/references/briefs-and-repairs.md#worker-brief) template; for interacting state changes in a silent-failure domain, [before implementation](../orchestrator/references/briefs-and-repairs.md#before-implementation) |
-| A Codex launch (the first, and the first after a compaction) | [runtime](../orchestrator/references/runtime.md) through "Dispatch from one record": preflight, sandbox config and its limits, run record |
-| Stopping, watching, or steering a Codex run; answering its ask | the matching section of [runtime](../orchestrator/references/runtime.md#stop-and-watch-a-run) |
-| A Claude worker: `Agent`, `claude --bg`, a team (the first, and the first after a compaction) | [Claude workers](../orchestrator/references/claude-workers.md): blind start, effort, worktree base, naming trap |
-| Commissioning a review | [review brief](../orchestrator/references/briefs-and-repairs.md#verification-and-review-brief) |
-| Every repair round, resume, fork, or replacement | [repair brief](../orchestrator/references/briefs-and-repairs.md#repair-brief) and the [task record and resume check](../orchestrator/references/briefs-and-repairs.md#task-record-and-resume-check) |
+| Choosing or stepping a tier | [routing](references/routing.md): per-role table, ladders, luna latitude test |
+| Writing a brief | [worker brief](references/briefs-and-repairs.md#worker-brief) template; for interacting state changes in a silent-failure domain, [before implementation](references/briefs-and-repairs.md#before-implementation) |
+| A Codex launch (the first, and the first after a compaction) | [runtime](references/runtime.md) through "Dispatch from one record": preflight, sandbox config and its limits, run record |
+| Stopping, watching, or steering a Codex run; answering its ask | the matching section of [runtime](references/runtime.md#stop-and-watch-a-run) |
+| A Claude worker: `Agent`, `claude --bg`, a team (the first, and the first after a compaction) | [Claude workers](references/claude-workers.md): blind start, effort, worktree base, naming trap |
+| Commissioning a review | [review brief](references/briefs-and-repairs.md#verification-and-review-brief) |
+| Every repair round, resume, fork, or replacement | [repair brief](references/briefs-and-repairs.md#repair-brief) and the [task record and resume check](references/briefs-and-repairs.md#task-record-and-resume-check) |
 | Prices, evidence, version fine print, teams, Workflow wrapping, watch items | `REFERENCE.md` (the section, not the file) |
 | A script that dispatches, stops, watches, waits, or calls a control tool (first, and after a compaction) | [code mode](references/code-mode.md): launch recipe, waits, drain and join, worker modes, pitfalls |
-| Editing this skill | [keeping in step](references/code-mode.md#keeping-in-step): policy goes to `orchestrator/SKILL.md` first |
+| Editing this skill | [policy checks](references/policy-checks.md), then [keeping in step](references/code-mode.md#keeping-in-step) |
 
 ## Engine routing
 
@@ -63,18 +63,18 @@ In priority order:
    - **Destructive-command floor:** no force-push, history rewrite, `reset --hard`, branch deletion, out-of-worktree `rm -rf`, or PR mutation; `ESCALATE` if one seems needed. Your hooks fire on a Claude worker's calls too, and each prompt interrupts the user; a Codex worker has only this paragraph.
    - **Report bound** (user policy): long material by file path, unavailable runtime metadata reported `unknown`.
 
-   Briefs are cache-first (shared boilerplate first, per-task specifics last) and carry what you already know, including what's been tried or ruled out. Scouts feed implementers by artifact path, not through your context. Verify bootstrap, dependencies, and offline assets per worktree before launch and supply the verified commands ([readiness](../orchestrator/references/runtime.md#prepare-the-worktree-once)). Implementers own routine regressions; one integration owner runs the expensive checks ([test ownership](../orchestrator/references/runtime.md#test-ownership-and-reuse)). Fleets, long legs, and every repair use `<scratchpad>/manifest.md`, one record per task, kept current as you dispatch, collect, and rule. A worker that died without a report is *unavailable*, never silently dropped.
+   Briefs are cache-first (shared boilerplate first, per-task specifics last) and carry what you already know, including what's been tried or ruled out. Scouts feed implementers by artifact path, not through your context. Verify bootstrap, dependencies, and offline assets per worktree before launch and supply the verified commands ([readiness](references/runtime.md#prepare-the-worktree-once)). Implementers own routine regressions; one integration owner runs the expensive checks ([test ownership](references/runtime.md#test-ownership-and-reuse)). Fleets, long legs, and every repair use `<scratchpad>/manifest.md`, one record per task, kept current as you dispatch, collect, and rule. A worker that died without a report is *unavailable*, never silently dropped.
 
 3. **Dispatch (background).**
    - **Codex:** one fresh run JSON with explicit model, effort, and permission mode, launched from a script with a short timeout, never un-awaited or with `&`. The helper grants no authority.
 
      ```js
-     const o = await $`python3 ~/.claude/skills/orchestrator/scripts/dispatch.py ${runJson}`.nothrow().timeout(5000);
+     const o = await $`python3 ~/.claude/skills/cm-orchestrator/scripts/dispatch.py ${runJson}`.nothrow().timeout(5000);
      // record o.running.taskId; an exitCode means refused
      ```
    - **Claude:** `tools.Agent` returns at once. Write legs pass `isolation: "worktree"` on the call. With teams on, a `name` without it makes the spawn a teammate. A rung other than the role's default is `effort` on the call.
    - **Untrusted-input legs:** `read-only` when no write is needed; a write leg sets `network: false` and `lead_inbox: false` in its record.
-   - **Reports:** who writes which file is in [report ownership](../orchestrator/references/briefs-and-repairs.md#report-ownership-and-recovery); keep all prior runs.
+   - **Reports:** who writes which file is in [report ownership](references/briefs-and-repairs.md#report-ownership-and-recovery); keep all prior runs.
 
 4. **Supervise (live).** Wait on completion notifications. A Codex run streams to `<task>.r<run>.events.jsonl`; after the startup check, read it only for a failure, a missed milestone, or evidence a decision needs. Judge by failing `command_execution` items and wrong-file `file_change` items, not self-narration.
    - **Drain, then act:** on each wake, collect every pending notification, ask, and alert, read the manifest once, rule on all of them in priority order, and send the steers in one move; never one turn per event.
@@ -83,7 +83,7 @@ In priority order:
 
 5. **Direct.** Pick the move from the [directing table](#directing-patterns).
 
-6. **Verify & merge (you).** On the done-signal, read the current report, **review the actual diff at a named commit** (a review binds to a SHA; tests, a `--stat`, or a sliced read is not one), and confirm the job and its checks. Never relay a self-report unchecked. A Codex `workspace-write` worker can write every ref and the files git reads inside its worktree. Inspect and integrate its commit from your own checkout by SHA, with `main` and the integration branch still at the SHAs you recorded. Before any git inside that worktree (`git worktree remove` included), once its run has ended, run `dispatch.py --check-worktree <worktree root>`; non-zero means no git there, and zero covers git at that root only ([why](../orchestrator/references/runtime.md#what-the-sandbox-does-not-stop)). Pushes and other external actions stay with you under the user's authorization. Pools: integrate branches serially, re-running targeted checks after each and the assigned final checks on the integrated result. **Integrate onto a branch, not `main`: a worker pool is a batch, and batches (plus anything touching persistence, sync, or data deletion) land as one PR for the user's review: assemble, push, open the PR without asking, stop.** Only a small single task or docs housekeeping merges direct. Cross-model review supplements yours, never replaces it; the reviewer gets the author's report as *leads*, never the author's verdict or transcript.
+6. **Verify & merge (you).** On the done-signal, read the current report, **review the actual diff at a named commit** (a review binds to a SHA; tests, a `--stat`, or a sliced read is not one), and confirm the job and its checks. Never relay a self-report unchecked. A Codex `workspace-write` worker can write every ref and the files git reads inside its worktree. Inspect and integrate its commit from your own checkout by SHA, with `main` and the integration branch still at the SHAs you recorded. Before any git inside that worktree (`git worktree remove` included), once its run has ended, run `dispatch.py --check-worktree <worktree root>`; non-zero means no git there, and zero covers git at that root only ([why](references/runtime.md#what-the-sandbox-does-not-stop)). Pushes and other external actions stay with you under the user's authorization. Pools: integrate branches serially, re-running targeted checks after each and the assigned final checks on the integrated result. **Integrate onto a branch, not `main`: a worker pool is a batch, and batches (plus anything touching persistence, sync, or data deletion) land as one PR for the user's review: assemble, push, open the PR without asking, stop.** Only a small single task or docs housekeeping merges direct. Cross-model review supplements yours, never replaces it; the reviewer gets the author's report as *leads*, never the author's verdict or transcript.
 
 7. **Report.** Resolve every required leg first: collect and assess it, or record it failed/unavailable after bounded recovery. Never finalize with required legs running or unresolved unless the user cancels or explicitly detaches them. Then report what the workers changed and what you verified. In visible text, not narration: each open decision with its context and your recommendation, and each thing the user must do, numbered, before you wait on it. `PushNotification` on a long job.
 
@@ -103,12 +103,12 @@ In priority order:
 | Review is NO on a small finding while more work is queued for the same worker | **Batch, don't cycle:** fold the fix into the next planned round as its own first commit. The cap counts rounds, not findings |
 | Second rejected review on the same task (default policy) | **Stop and checkpoint with the user before another implementation run** (`next_action: await_user`). What to report and what counts as permission: step 2 of the resume check |
 | Approach polluted (wrong files, wrong mental model, looping; an idle-items alert; the same files reread with no new state) | **Busy is not progress.** Read the last events once, then stop the worker and **re-dispatch fresh** with a sharper spec that names the dead end. Never resume a poisoned context |
-| Worker ends `CHECKPOINT:`, or a leg is outgrowing its context | A report sent while the worker's own background command still runs is interim; wait for the second. Otherwise: same phase and coherent context → resume warm; phase change, drift, or an independent-judgment leg → respawn fresh from the [checkpoint](../orchestrator/references/briefs-and-repairs.md#checkpoints) artifact, restating every standing clause. |
+| Worker ends `CHECKPOINT:`, or a leg is outgrowing its context | A report sent while the worker's own background command still runs is interim; wait for the second. Otherwise: same phase and coherent context → resume warm; phase change, drift, or an independent-judgment leg → respawn fresh from the [checkpoint](references/briefs-and-repairs.md#checkpoints) artifact, restating every standing clause. |
 | Scout report too shallow / luna struggling | A brief that failed the worker (missing tool, no verifier, ambiguous check, oversized context) is fixed on the same tier; otherwise a model up. A *contested* lookup needs judgment, not a bigger model: pull it back to Claude |
 | Rate limit, quota, or auth error | **Halt.** Don't retry or escalate into the wall; tell the user |
 | User messages arrive while workers run | **Triage in one cheap turn, never inline execution:** an amendment queued for the next brief, a read-only probe worker with a bounded report, or a plain chat answer |
 | Independent check on a worker's claim | A second read-only worker, the other engine when feasible, or `codex review` |
-| Root cause unclear, 2+ hypotheses | **Split by hypothesis:** read-only legs, then a refutation round ([diagnosis legs](../orchestrator/references/routing.md#diagnosis-legs)) |
+| Root cause unclear, 2+ hypotheses | **Split by hypothesis:** read-only legs, then a refutation round ([diagnosis legs](references/routing.md#diagnosis-legs)) |
 
 **Resume/fork:** helper `action: resume` or `fork` with the exact thread UUID, the new brief, a fresh run number, and model and effort restated even for same-tier recovery. A fork gets a new thread; a poisoned context still needs a fresh dispatch.
 
@@ -117,7 +117,7 @@ In priority order:
 - **Codex exec:** steer with `codex_steer.py send <task>.r<run>` (ledger: `status <task>.r<run>`); stop with `stop_worker.py <task>.r<run>.dispatch.json`, and `tools.TaskStop` on the saved handle only if it reports `still_running`.
 - **Claude subagent:** steer with `SendMessage` to its agent ID; stop with `TaskStop`.
 
-A clean Codex stop exits 1 with no `.last.md` (`stopped_by_sigint`): not a worker failure. Check `surviving_descendants` before replacing the writer. For a long or scope-sensitive Codex run, arm `watch_events.py` under `tools.Monitor`: the scope verdict comes from the final diff, not from a quiet watch. Background sessions and teammates: [control by surface](../orchestrator/references/claude-workers.md#control-by-surface).
+A clean Codex stop exits 1 with no `.last.md` (`stopped_by_sigint`): not a worker failure. Check `surviving_descendants` before replacing the writer. For a long or scope-sensitive Codex run, arm `watch_events.py` under `tools.Monitor`: the scope verdict comes from the final diff, not from a quiet watch. Background sessions and teammates: [control by surface](references/claude-workers.md#control-by-surface).
 
 ## Worker pools
 
