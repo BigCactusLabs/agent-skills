@@ -7,7 +7,7 @@ description: Code-mode edition of orchestrator, for a lead whose tools are REPL 
 
 You (Claude) are the **orchestrator**: decompose, spec, dispatch, direct, verify, merge. Codex CLI workers and Claude subagents run the slow, token-hungry legwork in the background.
 
-**Code-mode edition:** your tools are `REPL` and `Poll`; with a direct `Bash` tool use `/orchestrator`. `REFERENCE.md`, `AUDIT.md`, references and scripts are in `~/.claude/skills/orchestrator/`; [code mode](references/code-mode.md) gives the script form of their tool calls.
+**Code-mode edition:** your tools are `REPL` and `Poll`; with a direct `Bash` tool use `/orchestrator`. `REFERENCE.md`, `AUDIT.md`, references and scripts are in `~/.claude/skills/orchestrator/`; [code mode](references/code-mode.md) gives their tool calls as scripts.
 
 **Keep:** specs, decomposition, architecture calls, merge decisions, final review. Taste-critical output (UI, copy, API design) is a worker's weak axis: do it yourself, or review line-by-line.
 
@@ -27,7 +27,7 @@ This file stays under 20,000 characters, all that Claude Code re-attaches after 
 | Commissioning a review | [review brief](../orchestrator/references/briefs-and-repairs.md#verification-and-review-brief) |
 | Every repair round, resume, fork, or replacement | [repair brief](../orchestrator/references/briefs-and-repairs.md#repair-brief) and the [task record and resume check](../orchestrator/references/briefs-and-repairs.md#task-record-and-resume-check) |
 | Prices, evidence, version fine print, teams, Workflow wrapping, watch items | `REFERENCE.md` (the section, not the file) |
-| A script that dispatches, stops, watches, waits, or calls a control tool (the first; again after a compaction) | [code mode](references/code-mode.md): launch recipe, handles, waits, drain script, worker modes, pitfalls |
+| A script that dispatches, stops, watches, waits, or calls a control tool (first, and after a compaction) | [code mode](references/code-mode.md): launch recipe, waits, drain and join, worker modes, pitfalls |
 | Editing this skill | [keeping in step](references/code-mode.md#keeping-in-step): policy goes to `orchestrator/SKILL.md` first |
 
 ## Engine routing
@@ -56,7 +56,7 @@ In priority order:
 
 ## Orchestration playbook
 
-1. **Decompose (you).** State the next usable outcome, its acceptance, and what is deferred; "keep going" advances that agreed objective, not optional capabilities, and a milestone adds neither an approval gate nor permission to stop early. Split into worker-sized tasks; classify each independent (parallel pool), dependent (phased pipeline), or singleton; route each. Any task that changes behavior, interfaces, or workflow gets a **docs-sync owner**; shared paragraphs and append-only lists get one owner, and other workers return verified replacement facts.
+1. **Decompose (you).** State the next usable outcome, its acceptance, and what is deferred; "keep going" advances that agreed objective, not optional capabilities, and a milestone adds neither an approval gate nor permission to stop early. Split into worker-sized tasks; classify each independent (parallel pool), dependent (phased pipeline, including tasks sharing code or an unsettled interface), or singleton; route each. Any task that changes behavior, interfaces, or workflow gets a **docs-sync owner**; shared paragraphs and append-only lists get one owner, and other workers return verified replacement facts.
 
 2. **Brief.** Use the template. It carries three standing clauses; never strip them:
    - **Status contract:** the final message ends with exactly one of `DONE`, `BLOCKED: <what's missing>`, `ESCALATE: <reason>`, `CHECKPOINT: <what remains>`.
@@ -70,9 +70,9 @@ In priority order:
 
      ```js
      const o = await $`python3 ~/.claude/skills/orchestrator/scripts/dispatch.py ${runJson}`.nothrow().timeout(5000);
-     // save o.running.taskId in the manifest; an exitCode means refused
+     // record o.running.taskId; an exitCode means refused
      ```
-   - **Claude:** `tools.Agent` returns the agent ID at once. Write legs pass `isolation: "worktree"` on the call. With teams on, a `name` without it makes the spawn a teammate. A rung other than the role's default is `effort` on the call.
+   - **Claude:** `tools.Agent` returns at once. Write legs pass `isolation: "worktree"` on the call. With teams on, a `name` without it makes the spawn a teammate. A rung other than the role's default is `effort` on the call.
    - **Untrusted-input legs:** `read-only` when no write is needed; a write leg sets `network: false` and `lead_inbox: false` in its record.
    - **Reports:** who writes which file is in [report ownership](../orchestrator/references/briefs-and-repairs.md#report-ownership-and-recovery); keep all prior runs.
 
@@ -114,7 +114,7 @@ In priority order:
 
 ## Fleet control
 
-- **Codex exec:** steer with `codex_steer.py send <task>.r<run>` (ledger: `status <task>.r<run>`); stop with `stop_worker.py <task>.r<run>.dispatch.json`, and `tools.TaskStop({task_id})` on the saved handle only if it reports `still_running`.
+- **Codex exec:** steer with `codex_steer.py send <task>.r<run>` (ledger: `status <task>.r<run>`); stop with `stop_worker.py <task>.r<run>.dispatch.json`, and `tools.TaskStop` on the saved handle only if it reports `still_running`.
 - **Claude subagent:** steer with `SendMessage` to its agent ID; stop with `TaskStop`.
 
 A clean Codex stop exits 1 with no `.last.md` (`stopped_by_sigint`): not a worker failure. Check `surviving_descendants` before replacing the writer. For a long or scope-sensitive Codex run, arm `watch_events.py` under `tools.Monitor`: the scope verdict comes from the final diff, not from a quiet watch. Background sessions and teammates: [control by surface](../orchestrator/references/claude-workers.md#control-by-surface).
@@ -126,4 +126,4 @@ A clean Codex stop exits 1 with no `.last.md` (`stopped_by_sigint`): not a worke
 - **Decommission after merge:** `git worktree remove ../<task> && git branch -d <task>` (`-D` if cherry-picked). Claude auto-cleans *unchanged* trees only.
 - Worktrees isolate *files*, not runtimes: assign per-worker ports/temp/DB names and shared build/simulator ownership in any spec that runs something. After a low-memory kill, cut concurrency before retrying; a killed process is a runtime interruption, not a rejected review.
 
-*Pins: codex-cli 0.171.0 (2026-11-20) · claude-code 2.1.321 (11-09) · roles pin `claude-opus-5-5` / `claude-sonnet-5-5` · gpt-6-astra, gpt-6.2-sol, gpt-6-luna.*
+*Pins: codex-cli 0.172.0 (2026-11-24) · claude-code 2.1.321 (11-09) · roles pin `claude-opus-5-6` / `claude-sonnet-5-6` · gpt-6.2-astra, gpt-6.2-sol, gpt-6-luna.*

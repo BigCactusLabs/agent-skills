@@ -3,6 +3,7 @@
 One line per change, newest first, prefixed by skill. Details live in each skill's own files.
 
 ## 2026-12-21
+- cm-orchestrator: sync the installed copy and re-check it on `claude-code 2.1.354` with `codex-cli 0.179.0`. `references/code-mode.md`: a script is stopped after 30 s of its own time unless the `REPL` call sets `timeout` (600 s at most); an un-awaited command runs on without a handle; `tools.Bash({run_in_background: true})` is refused in a script; a `general-purpose` worker can `write()` its report since 2.1.347 while read-only roles still cannot (anthropics/claude-code#110715); `REPL` in a role's `tools` list is now the documented switch; new watch items for a brief framed with the user's latest message (#118143), `/background` in Code Mode, and a dispatch stopped for low memory; the hook paragraph describes the single `bash-pretool-fast.zsh` wrapper. Also carries the 2026-11-24 changes (join check, `resolvedModel`, the 2.1.331 resume rules, the uncut-result pitfall) and the footer pins of the installed `orchestrator` (`codex-cli 0.172.0`, `claude-opus-5-6` / `claude-sonnet-5-6`, `gpt-6.2-astra`), which is not yet synced here.
 - gravity-orchestrator: update Claude pins from `claude-opus-5-5` to `claude-opus-5-6` and `claude-code 2.1.353` to `claude-code 2.1.354` across `SKILL.md`, `references/runners.md`, `references/briefs.md`, `scripts/dispatch_claude.py`, unit tests, and `README.md` (`claude-fable-5-2` unchanged).
 
 ## 2026-12-20
